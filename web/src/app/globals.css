@@ -54,6 +54,10 @@ code, .mono { font-family: var(--mono); font-size: 13px; }
 .muted { color: var(--text-muted); }
 .small { font-size: 13px; }
 .xs { font-size: 12px; }
+/* Máy tính: sidebar đứng yên khi cuộn trang (cao bằng màn hình, dài thì tự cuộn bên trong). */
+@media (min-width: 801px) {
+  .app-sidebar { position: sticky; top: 0; height: 100vh; max-height: 100vh; overflow-y: auto; align-self: flex-start; }
+}
 @media (max-width: 800px) {
   /* Sidebar xếp lên trên: không kéo giãn dòng flex cho đầy màn hình. */
   .shell { align-content: flex-start; }

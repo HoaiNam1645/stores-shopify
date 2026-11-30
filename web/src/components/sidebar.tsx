@@ -69,6 +69,7 @@ export function Sidebar({ user }: { user: User }) {
   return (
     <nav
       aria-label="Điều hướng chính"
+      className="app-sidebar"
       style={{ flex: "1 1 240px", background: "var(--surface)", borderRight: "1px solid var(--border)", padding: "20px 12px", display: "flex", flexDirection: "column", gap: 24 }}
     >
       <div style={{ padding: "0 8px" }}>
