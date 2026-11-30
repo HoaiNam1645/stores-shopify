@@ -1,0 +1,190 @@
+import type { UploadInfo } from "./listing-types";
+
+/** Khớp với api/src/ideas. */
+export interface IdeaSyncRun {
+  id: string;
+  status: "RUNNING" | "SUCCEEDED" | "PARTIAL" | "FAILED";
+  pagesDone: number;
+  pagesTotal: number | null;
+  products: number;
+  stores: number;
+  removed: number;
+  error: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+}
+
+export interface IdeaSummary {
+  team: string;
+  products: number;
+  storesWithProducts: number;
+  totalStores: number;
+  sold30d: number;
+  sold7d: number;
+  fastest: { storeId: number; productId: string; title: string; perDay: number } | null;
+  lastRun: IdeaSyncRun | null;
+  lastSyncedAt: string | null;
+}
+
+export interface IdeaStore {
+  id: number;
+  name: string;
+  shopCode: string;
+  hasToken: boolean;
+  productCount: number;
+  sold30d: number;
+  localProducts: number;
+}
+
+export interface IdeaProduct {
+  storeId: number;
+  productId: string;
+  storeName: string;
+  shopCode: string;
+  title: string;
+  status: string;
+  image: string | null;
+  priceMin: number | null;
+  priceMax: number | null;
+  currency: string;
+  skuCount: number;
+  sold7d: number;
+  sold30d: number;
+  orders30d: number;
+  perDay: number;
+  hasDetail: boolean;
+  published: IdeaPublished | null;
+}
+
+/** Sản phẩm Macor đã đăng lấy sản phẩm này làm mẫu. */
+export interface IdeaPublished {
+  listings: number;
+  stores: string[];
+  running: boolean;
+  lastAt: string;
+}
+
+export interface IdeaListing {
+  /** null: lượt đăng của người khác, không mở được. */
+  id: string | null;
+  title: string;
+  templateName: string;
+  createdAt: string;
+  createdBy: string | null;
+  targets: { storeName: string; status: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED" }[];
+}
+
+/** POST /ideas/products/:s/:p/prepare */
+export interface IdeaPrepare {
+  source: { platform: "TIKTOK"; storeId: number; productId: string };
+  idea: { storeName: string; title: string; image: string | null; currency: string; priceMin: number | null; priceMax: number | null; sold30d: number; skuCount: number; category: string | null };
+  title: string;
+  descriptionHtml: string;
+  images: { upload: UploadInfo; tiktokValue: string | null }[];
+  published: IdeaListing[];
+  warnings: string[];
+}
+
+/** POST /ideas/products/:s/:p/match */
+/** Điều chỉnh giá TikTok khi đăng (api/src/ideas/idea-publish.ts). */
+export interface PriceRule {
+  mode: "none" | "percent" | "amount";
+  value: number;
+  round99: boolean;
+}
+export type PriceSource = "TIKTOK" | "TEMPLATE";
+export const NO_RULE: PriceRule = { mode: "none", value: 0, round99: false };
+
+export interface IdeaMatch {
+  templateId: string;
+  priceSource: PriceSource;
+  priceRule: PriceRule;
+  pricing: { source: PriceSource; priced: number; unpriced: string[]; merged: number; min: number | null; max: number | null };
+  excluded: Record<string, string[]>;
+  /** Biến thể tắt (TikTok không bán) và biến thể có giá TikTok (giá riêng của sản phẩm). */
+  variants: { key: string; price: number | null; compareAtPrice: number | null; disabled: boolean }[];
+  options: { key: string; name: string; status: "matched" | "unmatched"; matched: string[]; dropped: string[] }[];
+  tiktokUnmatched: { name: string; values: string[] }[];
+  variantCount: number;
+  templateVariantCount: number;
+  imageOptions: Record<string, { optionKey: string; optionValue: string }>;
+  warnings: string[];
+}
+
+export interface IdeaVariant {
+  sku_id: string;
+  sku: string | null;
+  options: Record<string, string>;
+  price: number | null;
+  compare_at_price: number | null;
+  inventory: number | null;
+  image: string | null;
+  sold_30d: number;
+}
+
+export interface IdeaDetail {
+  storeId: number;
+  storeName: string;
+  shopCode: string;
+  productId: string;
+  status: string;
+  currency: string;
+  title: string;
+  descriptionHtml: string;
+  images: string[];
+  sizeChart: string | null;
+  category: { id: string; name: string } | null;
+  brand: string | null;
+  options: { name: string; values: string[] }[];
+  variants: IdeaVariant[];
+  package: { weight_grams: number | null; length: number | null; width: number | null; height: number | null; unit: string | null } | null;
+  sales: { sold7d: number; sold30d: number; orders30d: number; perDay: number };
+  priceMin: number | null;
+  priceMax: number | null;
+  inventory: number;
+  felineSyncedAt: string | null;
+  fetchedAt: string | null;
+  warnings: string[];
+}
+
+export const SORTS = [
+  { value: "sold_30d", label: "Bán chạy 30 ngày" },
+  { value: "sold_7d", label: "Bán chạy 7 ngày" },
+  { value: "per_day", label: "Bán nhanh nhất / ngày" },
+  { value: "newest", label: "Mới đăng" },
+  { value: "price_asc", label: "Giá thấp → cao" },
+  { value: "price_desc", label: "Giá cao → thấp" },
+] as const;
+
+export function priceText(min: number | null, max: number | null, currency = "USD"): string {
+  const f = (n: number) => n.toLocaleString("en-US", { style: "currency", currency, minimumFractionDigits: 2 });
+  if (min === null && max === null) return "—";
+  if (min === null || max === null || min === max) return f((min ?? max)!);
+  return `${f(min)} – ${f(max)}`;
+}
+
+export const n = (x: number) => x.toLocaleString("vi-VN");
+
+/** Tự nhận diện template (api/src/ideas/template-suggest.ts). */
+export type SuggestConfidence = "high" | "medium" | "low";
+export interface TemplateCandidate {
+  templateId: string;
+  code: string;
+  name: string;
+  covered: number;
+  total: number;
+  reasons: string[];
+  blockers: string[];
+}
+export interface TemplateSuggestion {
+  templateId: string | null;
+  confidence: SuggestConfidence;
+  summary: string;
+  candidates: TemplateCandidate[];
+}
+
+export const CONFIDENCE: Record<SuggestConfidence, { label: string; chip: string }> = {
+  high: { label: "Tự nhận diện", chip: "chip-success" },
+  medium: { label: "Cần xác nhận", chip: "chip-warning" },
+  low: { label: "Không nhận diện được", chip: "chip-danger" },
+};

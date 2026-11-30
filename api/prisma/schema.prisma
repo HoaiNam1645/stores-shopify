@@ -1,0 +1,477 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  USER
+}
+
+enum UserStatus {
+  ACTIVE
+  LOCKED
+}
+
+enum StoreStatus {
+  CONNECTED
+  TOKEN_ERROR
+  UNINSTALLED
+}
+
+model User {
+  id                 String        @id @default(uuid())
+  email              String        @unique
+  name               String
+  passwordHash       String        @map("password_hash")
+  role               Role          @default(USER)
+  status             UserStatus    @default(ACTIVE)
+  /// Bắt đổi mật khẩu ở lần đăng nhập kế tiếp (mật khẩu tạm do Admin cấp).
+  mustChangePassword Boolean       @default(true) @map("must_change_password")
+  /// Tăng khi khoá, đặt lại mật khẩu, đổi role, đổi mật khẩu: mọi phiên cũ hết hiệu lực.
+  tokenVersion       Int           @default(0) @map("token_version")
+  failedLoginCount   Int           @default(0) @map("failed_login_count")
+  loginLockedUntil   DateTime?     @map("login_locked_until")
+  lastLoginAt        DateTime?     @map("last_login_at")
+  createdAt          DateTime      @default(now()) @map("created_at")
+  updatedAt          DateTime      @updatedAt @map("updated_at")
+  storeMemberships   StoreMember[]
+  bannedKeywords     BannedKeyword[]
+  listings           Listing[]
+  listingBatches     ListingBatch[]
+  uploads            Upload[]
+
+  @@map("users")
+}
+
+model Store {
+  id              String        @id @default(uuid())
+  name            String
+  /// Luôn ở dạng xxx.myshopify.com
+  domain          String        @unique
+  clientId        String        @map("client_id")
+  clientSecretEnc String        @map("client_secret_enc")
+  accessTokenEnc  String?       @map("access_token_enc")
+  tokenExpiresAt  DateTime?     @map("token_expires_at")
+  status          StoreStatus   @default(CONNECTED)
+  shopName        String?       @map("shop_name")
+  currency        String?
+  timezone        String?
+  themeName       String?       @map("theme_name")
+  grantedScopes   String[]      @map("granted_scopes")
+  missingScopes   String[]      @map("missing_scopes")
+  productsCount   Int?          @map("products_count")
+  ordersToday     Int?          @map("orders_today")
+  lastCheckedAt   DateTime?     @map("last_checked_at")
+  lastError       String?       @map("last_error")
+  createdAt       DateTime      @default(now()) @map("created_at")
+  updatedAt       DateTime      @updatedAt @map("updated_at")
+  members         StoreMember[]
+  listingTargets  ListingTarget[]
+  /// Thống kê: lần kéo số gần nhất, lỗi gần nhất, ngày sớm nhất đã có số.
+  analyticsSyncedAt DateTime?      @map("analytics_synced_at")
+  analyticsError    String?        @map("analytics_error")
+  analyticsFrom     DateTime?      @map("analytics_from") @db.Date
+  analyticsDaily    AnalyticsDaily[]
+  analyticsBreakdowns AnalyticsBreakdown[]
+
+  @@map("stores")
+}
+
+/// User được Admin cấp quyền dùng store. Admin luôn dùng được mọi store.
+model StoreMember {
+  storeId      String   @map("store_id")
+  userId       String   @map("user_id")
+  assignedById String?  @map("assigned_by_id")
+  createdAt    DateTime @default(now()) @map("created_at")
+  store        Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, userId])
+  @@index([userId])
+  @@map("store_members")
+}
+
+enum TemplateStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+model Template {
+  id          String         @id @default(uuid())
+  name        String
+  /// Mã ngắn, duy nhất, dùng trong SKU qua {{template}}.
+  code        String         @unique
+  /// Loại tự do (Áo, Cốc, Lịch…), không cố định danh sách.
+  kind        String         @default("")
+  notes       String         @default("")
+  status      TemplateStatus @default(ACTIVE)
+  /// Cấu hình đầy đủ, kiểm tra bằng templateConfigSchema (api/src/templates/template-config.ts).
+  config      Json
+  /// Tăng mỗi lần lưu; chống ghi đè khi hai Admin cùng sửa.
+  version     Int            @default(1)
+  /// Số thứ tự sản phẩm đã đăng từ template; sinh {{product}} trong SKU (0001, 0002…).
+  productSeq  Int            @default(0) @map("product_seq")
+  listings    Listing[]
+  batchItems  ListingBatchItem[]
+  createdById String?        @map("created_by_id")
+  updatedById String?        @map("updated_by_id")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+
+  @@index([status])
+  @@map("templates")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid())
+  actorId    String?  @map("actor_id")
+  action     String
+  targetType String   @map("target_type")
+  targetId   String?  @map("target_id")
+  meta       Json?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([targetType, targetId])
+  @@map("audit_logs")
+}
+
+enum KeywordLevel {
+  /// Chặn đăng: không cho đăng khi còn khớp.
+  BLOCK
+  /// Chỉ cảnh báo: người đăng phải xác nhận đã xem.
+  WARN
+}
+
+/// Từ khoá cấm về thương hiệu/bản quyền, kiểm tra trước khi đăng sản phẩm.
+model BannedKeyword {
+  id          String       @id @default(uuid())
+  /// Nguyên văn Admin nhập, để hiển thị.
+  phrase      String
+  /// normalizeKeyword(phrase): bỏ dấu, chữ thường, gộp ký tự phân cách. Duy nhất để không trùng.
+  normalized  String       @unique
+  /// Nhóm tự đặt (Thương hiệu, Bản quyền nhân vật, Khác…).
+  group       String       @default("Khác")
+  level       KeywordLevel @default(BLOCK)
+  createdById String?      @map("created_by_id")
+  createdBy   User?        @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now()) @map("created_at")
+  updatedAt   DateTime     @updatedAt @map("updated_at")
+
+  @@map("banned_keywords")
+}
+
+/// Ảnh người đăng tải lên, lưu một lần ở storage của hệ thống (trùng nội dung thì dùng lại).
+model Upload {
+  id          String   @id @default(uuid())
+  sha256      String
+  filename    String
+  mimeType    String   @map("mime_type")
+  size        Int
+  width       Int?
+  height      Int?
+  /// Khoá trong storage (đường dẫn tương đối).
+  storageKey  String   @map("storage_key")
+  createdById String?  @map("created_by_id")
+  createdBy   User?    @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([sha256])
+  @@map("uploads")
+}
+
+enum ProductPublishStatus {
+  DRAFT
+  ACTIVE
+}
+
+/// Một sản phẩm đăng từ template, lên một hoặc nhiều store.
+model Listing {
+  id              String               @id @default(uuid())
+  title           String
+  /// Giá trị {{product}} trong SKU, cố định suốt đời sản phẩm.
+  productCode     String               @map("product_code")
+  handle          String
+  status          ProductPublishStatus
+  templateId      String?              @map("template_id")
+  template        Template?            @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  templateCode    String               @map("template_code")
+  templateName    String               @map("template_name")
+  templateVersion Int                  @map("template_version")
+  /// Bản chụp cấu hình template lúc đăng: sửa template sau này không làm đổi sản phẩm đã đăng.
+  config          Json
+  /// Lựa chọn của người đăng (listingInputSchema).
+  input           Json
+  variantCount    Int                  @map("variant_count")
+  priceMin        Float?               @map("price_min")
+  priceMax        Float?               @map("price_max")
+  /// Nguồn: sản phẩm Ideas dùng làm mẫu (TIKTOK). null = đăng tay.
+  sourcePlatform  String?              @map("source_platform")
+  sourceStoreId   Int?                 @map("source_store_id")
+  sourceProductId String?              @map("source_product_id")
+  /// Lô đăng hàng loạt tạo ra lượt đăng này (null = đăng lẻ).
+  batchId         String?              @map("batch_id")
+  batch           ListingBatch?        @relation(fields: [batchId], references: [id], onDelete: SetNull)
+  createdById     String?              @map("created_by_id")
+  createdBy       User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  updatedById     String?              @map("updated_by_id")
+  createdAt       DateTime             @default(now()) @map("created_at")
+  updatedAt       DateTime             @updatedAt @map("updated_at")
+  targets         ListingTarget[]
+
+  @@index([createdById])
+  @@index([createdAt])
+  @@index([sourceStoreId, sourceProductId])
+  @@index([batchId])
+  @@map("listings")
+}
+
+enum ListingTargetStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+/// Trạng thái đăng của một sản phẩm trên một store. Cũng là hàng đợi job (status QUEUED).
+model ListingTarget {
+  id            String              @id @default(uuid())
+  listingId     String              @map("listing_id")
+  listing       Listing             @relation(fields: [listingId], references: [id], onDelete: Cascade)
+  storeId       String?             @map("store_id")
+  store         Store?              @relation(fields: [storeId], references: [id], onDelete: SetNull)
+  /// Giữ lại tên và domain để lịch sử vẫn đọc được khi store bị xoá.
+  storeName     String              @map("store_name")
+  storeDomain   String              @map("store_domain")
+  status        ListingTargetStatus @default(QUEUED)
+  /// [{ key, label, state, note, at }]
+  steps         Json
+  productId     String?             @map("product_id")
+  productHandle String?             @map("product_handle")
+  /// Trạng thái thật trên Shopify, đồng bộ định kỳ: ACTIVE, DRAFT, ARCHIVED, DELETED (đã xoá trên store).
+  shopStatus    String?             @map("shop_status")
+  /// Tên sản phẩm trên Shopify (có thể đã sửa trực tiếp trên store).
+  shopTitle     String?             @map("shop_title")
+  shopSyncedAt  DateTime?           @map("shop_synced_at")
+  /// Ảnh đã có trên store này: { [uploadId]: mediaId }, để thử lại/cập nhật không tải lại.
+  media         Json                @default("{}")
+  error         String?
+  attempts      Int                 @default(0)
+  queuedAt      DateTime            @default(now()) @map("queued_at")
+  startedAt     DateTime?           @map("started_at")
+  finishedAt    DateTime?           @map("finished_at")
+  createdAt     DateTime            @default(now()) @map("created_at")
+  updatedAt     DateTime            @updatedAt @map("updated_at")
+
+  @@unique([listingId, storeId])
+  @@index([status, queuedAt])
+  @@index([storeId, shopSyncedAt])
+  @@map("listing_targets")
+}
+
+/// Số liệu một ngày của một store (ngày theo múi giờ của store), tiền theo tiền tệ của store.
+/// Kéo từ ShopifyQL bởi job định kỳ; màn Thống kê chỉ đọc bảng này.
+model AnalyticsDaily {
+  storeId           String   @map("store_id")
+  store             Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  day               DateTime @db.Date
+  currency          String
+  totalSales        Float    @default(0) @map("total_sales")
+  orders            Int      @default(0)
+  grossSales        Float    @default(0) @map("gross_sales")
+  discounts         Float    @default(0)
+  returns           Float    @default(0)
+  netSales          Float    @default(0) @map("net_sales")
+  shipping          Float    @default(0)
+  taxes             Float    @default(0)
+  ordersFulfilled   Int      @default(0) @map("orders_fulfilled")
+  sessions          Int      @default(0)
+  cartSessions      Int      @default(0) @map("cart_sessions")
+  checkoutSessions  Int      @default(0) @map("checkout_sessions")
+  completedSessions Int      @default(0) @map("completed_sessions")
+  syncedAt          DateTime @default(now()) @map("synced_at")
+
+  @@id([storeId, day])
+  @@map("analytics_daily")
+}
+
+/// Số liệu theo chiều phân tích (kênh, sản phẩm, thiết bị, quốc gia, nguồn, trang đích, loại khách) theo ngày.
+model AnalyticsBreakdown {
+  storeId   String   @map("store_id")
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  day       DateTime @db.Date
+  /// channel | product | customer | device | country | source | landing
+  dimension String
+  key       String
+  label     String   @default("")
+  sales     Float    @default(0)
+  orders    Int      @default(0)
+  units     Int      @default(0)
+  sessions  Int      @default(0)
+  completed Int      @default(0)
+
+  @@id([storeId, day, dimension, key])
+  @@index([storeId, dimension, day])
+  @@map("analytics_breakdowns")
+}
+
+/// Tỷ giá về USD theo ngày (nguồn ECB qua Frankfurter). Ngày nghỉ dùng tỷ giá ngày làm việc gần nhất.
+model FxRate {
+  day      DateTime @db.Date
+  currency String
+  /// 1 đơn vị tiền này = usd USD.
+  usd      Float
+
+  @@id([day, currency])
+  @@map("fx_rates")
+}
+
+/// Ideas: shop TikTok của team (bản lưu từ Feline, chỉ thay khi đồng bộ).
+model IdeaStore {
+  /// store_id bên Feline.
+  id            Int       @id
+  storeName     String?   @map("store_name")
+  shopCode      String    @map("shop_code")
+  hasToken      Boolean   @map("has_token")
+  productCount  Int       @default(0) @map("product_count")
+  liveCount     Int       @default(0) @map("live_count")
+  sold30d       Int       @default(0) @map("sold_30d")
+  /// Lần Feline đồng bộ shop này với TikTok.
+  felineSyncedAt DateTime? @map("feline_synced_at")
+  syncedAt      DateTime  @map("synced_at")
+
+  @@map("idea_stores")
+}
+
+/// Ideas: sản phẩm TikTok (tóm tắt từ danh sách + chi tiết lưu khi mở lần đầu).
+model IdeaProduct {
+  storeId        Int       @map("store_id")
+  productId      String    @map("product_id")
+  storeName      String?   @map("store_name")
+  shopCode       String    @map("shop_code")
+  title          String
+  status         String
+  image          String?
+  priceMin       Float?    @map("price_min")
+  priceMax       Float?    @map("price_max")
+  currency       String    @default("USD")
+  skuCount       Int       @default(0) @map("sku_count")
+  sold7d         Int       @default(0) @map("sold_7d")
+  sold30d        Int       @default(0) @map("sold_30d")
+  orders30d      Int       @default(0) @map("orders_30d")
+  perDay         Float     @default(0) @map("per_day")
+  felineSyncedAt DateTime? @map("feline_synced_at")
+  /// Lần đồng bộ (IdeaSyncRun) gần nhất còn thấy sản phẩm này.
+  lastRunId      String?   @map("last_run_id")
+  /// Không còn trong danh sách ở lần đồng bộ đầy đủ gần nhất.
+  removed        Boolean   @default(false)
+  detail         Json?
+  detailSyncedAt DateTime? @map("detail_synced_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@id([storeId, productId])
+  @@index([removed, sold30d])
+  @@index([storeId])
+  @@map("idea_products")
+}
+
+enum IdeaSyncStatus {
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+}
+
+/// Mỗi lần bấm Đồng bộ.
+model IdeaSyncRun {
+  id            String         @id @default(uuid())
+  status        IdeaSyncStatus @default(RUNNING)
+  pagesDone     Int            @default(0) @map("pages_done")
+  pagesTotal    Int?           @map("pages_total")
+  products      Int            @default(0)
+  stores        Int            @default(0)
+  removed       Int            @default(0)
+  error         String?
+  triggeredById String?        @map("triggered_by_id")
+  startedAt     DateTime       @default(now()) @map("started_at")
+  finishedAt    DateTime?      @map("finished_at")
+
+  @@index([startedAt])
+  @@map("idea_sync_runs")
+}
+
+/// Ảnh TikTok đã tải về storage, theo đường dẫn (bỏ query ký). Mở lại form / đăng hàng loạt không tải lại.
+model IdeaImage {
+  urlKey     String   @id @map("url_key")
+  sha256     String
+  storageKey String   @map("storage_key")
+  mimeType   String   @map("mime_type")
+  size       Int
+  width      Int?
+  height     Int?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@map("idea_images")
+}
+
+/// Lô đăng hàng loạt từ Ideas: cấu hình chung + danh sách sản phẩm. Mỗi sản phẩm chuẩn bị nền rồi thành một lượt đăng.
+model ListingBatch {
+  id                String               @id @default(uuid())
+  templateId        String?              @map("template_id")
+  templateName      String               @map("template_name")
+  storeIds          String[]             @map("store_ids")
+  status            ProductPublishStatus
+  /// TIKTOK: mô tả từ TikTok; TEMPLATE: mô tả template.
+  descriptionSource String               @map("description_source")
+  /// TIKTOK: giá TikTok từng biến thể (có thể điều chỉnh theo priceRule); TEMPLATE: giá template.
+  priceSource       String               @default("TEMPLATE") @map("price_source")
+  /// { mode: none|percent|amount, value, round99 }
+  priceRule         Json?                @map("price_rule")
+  total             Int
+  createdById       String?              @map("created_by_id")
+  createdBy         User?                @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt         DateTime             @default(now()) @map("created_at")
+  items             ListingBatchItem[]
+  listings          Listing[]
+
+  @@index([createdById, createdAt])
+  @@map("listing_batches")
+}
+
+enum BatchItemStatus {
+  /// Chờ chuẩn bị (tải ảnh, khớp template, tạo lượt đăng).
+  PENDING
+  PREPARING
+  /// Đã tạo lượt đăng; tiến độ đăng xem ở listing_targets.
+  CREATED
+  FAILED
+}
+
+model ListingBatchItem {
+  id            String          @id @default(uuid())
+  batchId       String          @map("batch_id")
+  batch         ListingBatch    @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  position      Int
+  ideaStoreId   Int             @map("idea_store_id")
+  ideaProductId String          @map("idea_product_id")
+  title         String
+  image         String?
+  /// Template riêng của sản phẩm (tự nhận diện hoặc chọn tay); null = template chung của lô (lô cũ).
+  templateId    String?         @map("template_id")
+  template      Template?       @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  status        BatchItemStatus @default(PENDING)
+  error         String?
+  listingId     String?         @map("listing_id")
+  attempts      Int             @default(0)
+  createdAt     DateTime        @default(now()) @map("created_at")
+  updatedAt     DateTime        @updatedAt @map("updated_at")
+
+  @@index([status, createdAt])
+  @@index([batchId, position])
+  @@map("listing_batch_items")
+}

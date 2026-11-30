@@ -1,0 +1,75 @@
+export interface AppEnv {
+  port: number;
+  databaseUrl: string;
+  jwtSecret: string;
+  encryptionKey: Buffer;
+  cookieSecure: boolean;
+  sessionHours: number;
+  shopifyApiVersion: string;
+  /** Chu kỳ job làm mới store, phút. 0 = tắt. */
+  storeSyncMinutes: number;
+  /** Phút giữa hai lần đồng bộ trạng thái sản phẩm từ Shopify về Lịch sử; 0 = tắt. */
+  productSyncMinutes: number;
+  /** Thư mục lưu ảnh tải lên (tương đối với thư mục chạy). */
+  uploadDir: string;
+  /** Bật bộ chạy hàng đợi đăng sản phẩm trong tiến trình này. */
+  publishWorker: boolean;
+  /** Số store đăng song song. */
+  publishConcurrency: number;
+  /** API Ideas của Feline (sản phẩm TikTok). Thiếu URL/token = tính năng Ideas tắt. */
+  felineIdeas: { url: string; token: string; team: string } | null;
+  /** DigitalOcean Spaces (S3) cho ảnh. null = lưu ổ đĩa (uploadDir). */
+  spaces: { endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string; prefix: string } | null;
+}
+
+function spacesFromEnv(): AppEnv['spaces'] {
+  const e = process.env;
+  if (!e.SPACES_BUCKET || !e.SPACES_KEY || !e.SPACES_SECRET) return null;
+  const prefix = (e.SPACES_PREFIX ?? 'macor').replace(/^\/+|\/+$/g, '');
+  // Bucket dùng chung với hệ thống khác: bắt buộc có thư mục riêng.
+  if (!prefix) throw new Error('SPACES_PREFIX không được để trống (bucket dùng chung)');
+  return {
+    endpoint: e.SPACES_ENDPOINT ?? `https://${e.SPACES_REGION ?? 'nyc3'}.digitaloceanspaces.com`,
+    region: e.SPACES_REGION ?? 'nyc3',
+    bucket: e.SPACES_BUCKET,
+    accessKeyId: e.SPACES_KEY,
+    secretAccessKey: e.SPACES_SECRET,
+    prefix,
+  };
+}
+
+function required(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`Thiếu biến môi trường ${name}`);
+  return value;
+}
+
+export function loadEnv(): AppEnv {
+  const key = Buffer.from(required('ENCRYPTION_KEY'), 'base64');
+  if (key.length !== 32) {
+    throw new Error('ENCRYPTION_KEY phải là 32 byte, mã hoá base64');
+  }
+  const jwtSecret = required('JWT_SECRET');
+  if (jwtSecret.length < 32) throw new Error('JWT_SECRET quá ngắn (tối thiểu 32 ký tự)');
+  return {
+    port: Number(process.env.PORT ?? 4000),
+    databaseUrl: required('DATABASE_URL'),
+    jwtSecret,
+    encryptionKey: key,
+    cookieSecure: process.env.COOKIE_SECURE === 'true',
+    sessionHours: Number(process.env.SESSION_HOURS ?? 12),
+    shopifyApiVersion: process.env.SHOPIFY_API_VERSION ?? '2026-10',
+    storeSyncMinutes: Number(process.env.STORE_SYNC_MINUTES ?? 10),
+    productSyncMinutes: Number(process.env.PRODUCT_SYNC_MINUTES ?? 5),
+    uploadDir: process.env.UPLOAD_DIR ?? 'storage/uploads',
+    publishWorker: process.env.PUBLISH_WORKER !== 'false',
+    publishConcurrency: Math.max(1, Number(process.env.PUBLISH_CONCURRENCY ?? 2)),
+    felineIdeas:
+      process.env.FELINE_IDEAS_URL && process.env.FELINE_IDEAS_TOKEN
+        ? { url: process.env.FELINE_IDEAS_URL.replace(/\/+$/, ''), token: process.env.FELINE_IDEAS_TOKEN, team: process.env.FELINE_IDEAS_TEAM ?? 'G024' }
+        : null,
+    spaces: spacesFromEnv(),
+  };
+}
+
+export const APP_ENV = Symbol('APP_ENV');

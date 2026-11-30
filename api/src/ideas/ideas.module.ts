@@ -1,0 +1,16 @@
+import { Module } from '@nestjs/common';
+import { TemplatesModule } from '../templates/templates.module.js';
+import { UploadsModule } from '../uploads/uploads.module.js';
+import { FelineIdeasClient } from './feline-ideas.client.js';
+import { IdeaImageFetcher } from './idea-images.fetcher.js';
+import { IdeasPublishService } from './ideas-publish.service.js';
+import { IdeasController } from './ideas.controller.js';
+import { IdeasService } from './ideas.service.js';
+
+@Module({
+  imports: [TemplatesModule, UploadsModule],
+  controllers: [IdeasController],
+  providers: [IdeasService, IdeasPublishService, FelineIdeasClient, IdeaImageFetcher],
+  exports: [IdeasService, IdeasPublishService],
+})
+export class IdeasModule {}

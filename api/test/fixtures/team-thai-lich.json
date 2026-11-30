@@ -1,0 +1,29 @@
+{
+  "mode": "shopify_options",
+  "options": [
+    { "id": "opt_1", "name": "Style", "values": ["Wall Calendar", "Desktop Calendar"] },
+    { "id": "opt_2", "name": "Material", "values": ["Matte", "Glossy"] },
+    { "id": "opt_3", "name": "Size", "values": ["11'' x 8.5''", "14'' x 11.5''", "10\" x 5\""] }
+  ],
+  "variants": [
+    { "id": "var_j3rncj8", "title": "Wall Calendar / Matte / 11'' x 8.5''", "options": { "Style": "Wall Calendar", "Material": "Matte", "Size": "11'' x 8.5''" }, "price": 28.89, "compare_at_price": 38.95, "sku": "CAL-MATTE-11X85", "is_active": true },
+    { "id": "var_aukztc3", "title": "Wall Calendar / Matte / 14'' x 11.5''", "options": { "Style": "Wall Calendar", "Material": "Matte", "Size": "14'' x 11.5''" }, "price": 32.29, "compare_at_price": 38.95, "sku": "CAL-MATTE-14X115", "is_active": true },
+    { "id": "var_qfbj4j4", "title": "Wall Calendar / Glossy / 11'' x 8.5''", "options": { "Style": "Wall Calendar", "Material": "Glossy", "Size": "11'' x 8.5''" }, "price": 29.74, "compare_at_price": 38.95, "sku": "CAL-GLOSSY-11X85", "is_active": true },
+    { "id": "var_r1lkmka", "title": "Wall Calendar / Glossy / 14'' x 11.5''", "options": { "Style": "Wall Calendar", "Material": "Glossy", "Size": "14'' x 11.5''" }, "price": 36.54, "compare_at_price": 38.95, "sku": "CAL-GLOSSY-14X115", "is_active": true },
+    { "id": "var_rxw3pxi", "title": "Desktop Calendar / Matte / 10\" x 5\"", "options": { "Style": "Desktop Calendar", "Material": "Matte", "Size": "10\" x 5\"" }, "price": 28.89, "compare_at_price": 38.95, "sku": "CAL-MATTE-10X5", "is_active": true }
+  ],
+  "has_variants": true,
+  "single_product": { "price": 28.95, "compare_at_price": 38.95, "sku": "PROD-001" },
+  "template": {
+    "id": 17,
+    "name": "Team Thái - Lịch",
+    "descriptionHtml": "Classic unisex tee in a roomy, true-to-size fit\r\nHeavyweight 5.3 oz (180 g/m²) 100% cotton jersey — Sport Grey 90/10, heathers 50/50\r\nTaped neck and shoulders with a seamless rib-knit collar\r\nDouble-needle hems for everyday durability\r\nWashing instructions: machine wash cold, inside out. Do not bleach, iron on the print, or use fabric softener; tumble dry low\r\nPrinted to order just for you — production takes 2–5 business days",
+    "vendor": null,
+    "productType": null,
+    "categoryId": "gid://shopify/TaxonomyCategory/hb",
+    "collectionIds": [],
+    "tags": ["T-Shirts", "Hoodies", "Sweatshirts", "Comfort colors", "Flags"],
+    "images": [],
+    "shopifySite": null
+  }
+}
