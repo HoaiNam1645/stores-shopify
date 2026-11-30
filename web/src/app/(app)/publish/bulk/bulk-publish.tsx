@@ -188,7 +188,7 @@ export function BulkPublish() {
               className="input input-sm"
               aria-label={`Tên sản phẩm ${r.item.title}`}
               value={titles[r.key] ?? r.data?.title ?? ""}
-              placeholder={r.loading && !r.data ? "Đang lấy tên…" : "Tên sản phẩm"}
+              placeholder={!ready && !r.data ? r.item.title : r.loading && !r.data ? "Đang lấy tên…" : "Tên sản phẩm"}
               maxLength={255}
               disabled={submitting || (!r.data && !titles[r.key])}
               onChange={(e) => setTitles((prev) => ({ ...prev, [r.key]: e.target.value }))}
@@ -236,7 +236,9 @@ export function BulkPublish() {
                 </option>
               ))}
             </select>
-            {r.loading && !d ? (
+            {!ready && !d ? (
+              <span className="xs muted">Chờ chọn store</span>
+            ) : r.loading && !d ? (
               <span className="xs muted">Đang nhận diện…</span>
             ) : (
               <span className="row" style={{ gap: 6 }}>
@@ -290,6 +292,8 @@ export function BulkPublish() {
       header: "Kiểm tra",
       width: 200,
       render: (r) => {
+        // Chưa chọn store thì chưa kiểm tra (không hiện như đang tải).
+        if (!ready) return <span className="chip chip-warning">Chọn store ở mục 1</span>;
         if (r.loading) return <span className="muted small">Đang kiểm tra…</span>;
         if (r.r?.error) return <span className="chip chip-danger" title={r.r.error}>Lỗi: {r.r.error}</span>;
         const d = r.data!;
@@ -379,6 +383,11 @@ export function BulkPublish() {
               <div className="stack" style={{ gap: 14 }}>
                 <fieldset className="plain-fieldset" disabled={submitting}>
                   <legend className="label">Đăng lên</legend>
+                  {stores !== null && stores.length > 0 && cfg.storeIds.length === 0 && (
+                    <p className="small text-warning" role="status" style={{ margin: "0 0 8px" }}>
+                      Chọn ít nhất một store để bắt đầu nhận diện template và kiểm tra.
+                    </p>
+                  )}
                   {stores === null ? (
                     <p className="muted small">Đang tải…</p>
                   ) : stores.length === 0 ? (
@@ -466,7 +475,7 @@ export function BulkPublish() {
           <div className="bulk-bar" role="region" aria-label="Đăng lô">
             <span className="small">
               {chosen.length} sản phẩm × {selectedStores.length || 0} store · {cfg.status === "DRAFT" ? "Draft" : "Active"}
-              {loadingCount > 0 && <span className="muted"> · chờ kiểm tra xong</span>}
+              {!ready ? <span className="muted"> · chọn store để kiểm tra</span> : loadingCount > 0 && <span className="muted"> · chờ kiểm tra xong</span>}
             </span>
             <button type="button" className="btn btn-primary" disabled={!canSubmit} onClick={() => void submit()}>
               {submitting ? "Đang tạo lô…" : `Đăng ${chosen.length} sản phẩm`}

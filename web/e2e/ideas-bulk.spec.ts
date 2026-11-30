@@ -139,6 +139,22 @@ test("tự nhận diện: mặc định mỗi dòng có template riêng kèm đ�
   await expect(first).toHaveValue(value!);
 });
 
+test("chưa chọn store: báo rõ cần chọn store, không hiện như đang tải; chọn store thì nhận diện chạy", async ({ page }) => {
+  await pick(page, 1);
+  await page.getByRole("link", { name: "Đăng hàng loạt" }).click();
+  await hideDevOverlay(page);
+  const stores = page.locator("fieldset", { hasText: "Đăng lên" }).locator("input[type=checkbox]:not([disabled])");
+  await expect(stores.first()).toBeVisible();
+  for (const c of await stores.all()) if (await c.isChecked()) await c.uncheck();
+  const row = page.getByRole("table", { name: "Sản phẩm trong lô" }).locator("tbody tr").first();
+  await expect(page.getByText("Chọn ít nhất một store để bắt đầu nhận diện template và kiểm tra.")).toBeVisible();
+  await expect(row).toContainText("Chọn store ở mục 1");
+  await expect(row).not.toContainText("Đang nhận diện");
+  await expect(row).not.toContainText("Đang kiểm tra");
+  await stores.first().check();
+  await expect(row.locator(".bulk-tpl")).toContainText(/Tự nhận diện|Cần xác nhận|Không nhận diện được/, { timeout: 120_000 });
+});
+
 for (const width of [1280, 390]) {
   test(`${width}px: trang đăng hàng loạt không tràn, không thanh cuộn thừa`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
