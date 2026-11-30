@@ -275,7 +275,32 @@ describe('Đăng sản phẩm từ Ideas', () => {
     expect(bad.checks.find((c: { id: string }) => c.id === 'price-zero').message).toContain('White');
   });
 
-  it('sửa lượt đăng không đổi được nguồn; mô tả được làm sạch; người khác thấy lượt đăng nhưng không có link', async () => {
+  it('User không biết sản phẩm đã đăng lên store không được gán (dấu "Đã đăng", trang chi tiết)', async () => {
+    const w = await world();
+    const body = await listingBody(w, w.admin, { storeIds: [w.storeB] });
+    await w.admin.post('/api/listings').send(body).expect(201);
+    await runner.drain();
+
+    const seen = async (agent: typeof w.user) => {
+      const list = (await agent.get('/api/ideas/products?perPage=10').expect(200)).body.data;
+      return { badge: list.find((x: { productId: string }) => x.productId === w.idea.productId).published, detail: (await agent.get(ideaPath(w)).expect(200)).body.listings };
+    };
+    const asUser = await seen(w.user);
+    expect(asUser).toEqual({ badge: null, detail: [] });
+    const asAdmin = await seen(w.admin);
+    expect(asAdmin.badge).toMatchObject({ listings: 1, stores: ['STORE-B'] });
+    expect(asAdmin.detail).toHaveLength(1);
+
+    // User đăng lên store A của mình: chỉ thấy store A, không thấy store B
+    await w.user.post('/api/listings').send(await listingBody(w)).expect(201);
+    await runner.drain();
+    const after = await seen(w.user);
+    expect(after.badge).toMatchObject({ listings: 1, stores: ['STORE-A'] });
+    expect(after.detail).toHaveLength(1);
+    expect(after.detail[0].targets).toEqual([expect.objectContaining({ storeName: 'STORE-A' })]);
+  });
+
+  it('sửa lượt đăng không đổi được nguồn; mô tả được làm sạch; đồng nghiệp cùng store thấy lượt đăng nhưng không có link, người khác store không thấy', async () => {
     const w = await world();
     const body = await listingBody(w, w.user, { descriptionHtml: '<p onclick="x()">Mô tả riêng</p><script>bad()</script>' });
     const created = (await w.user.post('/api/listings').send(body).expect(201)).body.listing;
@@ -287,6 +312,12 @@ describe('Đăng sản phẩm từ Ideas', () => {
     const row = await ctx.prisma.listing.findUniqueOrThrow({ where: { id: created.id } });
     expect(row.sourceProductId).toBe(w.idea.productId);
 
+    // Không được gán store A: không biết sản phẩm đã đăng lên đó
+    expect((await w.user2.get(ideaPath(w)).expect(200)).body.listings).toEqual([]);
+    // Cùng store A: thấy lượt đăng của đồng nghiệp nhưng không mở được
+    const u2 = await ctx.prisma.user.findUniqueOrThrow({ where: { email: 'u2@x.com' } });
+    const u1 = await ctx.prisma.user.findUniqueOrThrow({ where: { email: 'u@x.com' } });
+    await w.admin.put(`/api/stores/${w.storeA}/members`).send({ userIds: [u1.id, u2.id] }).expect(200);
     const other = (await w.user2.get(ideaPath(w)).expect(200)).body.listings;
     expect(other).toEqual([expect.objectContaining({ id: null, title: 'Custom Mama Embroidered Hoodie' })]);
     const mine = (await w.admin.get(ideaPath(w)).expect(200)).body.listings;

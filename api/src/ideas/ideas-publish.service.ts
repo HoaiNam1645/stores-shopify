@@ -1,5 +1,7 @@
 import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { StoreAccessService } from '../access/store-access.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { parseOrThrow } from '../common/zod.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -66,19 +68,31 @@ export class IdeasPublishService {
     private readonly templates: TemplatesService,
     private readonly uploads: UploadsService,
     private readonly fetcher: IdeaImageFetcher,
+    private readonly access: StoreAccessService,
   ) {}
 
-  /** Lượt đăng đã dùng các sản phẩm Ideas này làm mẫu, theo khoá "store:product". */
-  async publishedFor(keys: { storeId: number; productId: string }[]): Promise<Map<string, PublishedInfo>> {
+  /**
+   * Lượt đăng trên store người xem được thấy (Admin: mọi store; User: store được gán).
+   * User không được biết sản phẩm đã đăng lên store của người khác.
+   */
+  private async visibleTargets(actor: AuthUser): Promise<Prisma.ListingTargetWhereInput> {
+    if (actor.role === 'ADMIN') return {};
+    const stores = await this.prisma.store.findMany({ where: this.access.storeFilter(actor), select: { id: true } });
+    return { storeId: { in: stores.map((s) => s.id) } };
+  }
+
+  /** Lượt đăng đã dùng các sản phẩm Ideas này làm mẫu, theo khoá "store:product" (chỉ store người xem thấy). */
+  async publishedFor(keys: { storeId: number; productId: string }[], actor: AuthUser): Promise<Map<string, PublishedInfo>> {
     const map = new Map<string, PublishedInfo>();
     if (!keys.length) return map;
+    const visible = await this.visibleTargets(actor);
     const rows = await this.prisma.listing.findMany({
-      where: { sourcePlatform: 'TIKTOK', OR: keys.map((k) => ({ sourceStoreId: k.storeId, sourceProductId: k.productId })) },
-      select: { sourceStoreId: true, sourceProductId: true, createdAt: true, targets: { select: { storeName: true, status: true, shopStatus: true } } },
+      where: { sourcePlatform: 'TIKTOK', OR: keys.map((k) => ({ sourceStoreId: k.storeId, sourceProductId: k.productId })), targets: { some: visible } },
+      select: { sourceStoreId: true, sourceProductId: true, createdAt: true, targets: { where: visible, select: { storeName: true, status: true, shopStatus: true } } },
     });
     for (const r of rows) {
-      // Đã xoá trên mọi store: coi như chưa đăng.
-      if (r.targets.length && r.targets.every((t) => t.shopStatus === 'DELETED')) continue;
+      // Đã xoá trên mọi store (người xem thấy): coi như chưa đăng.
+      if (!r.targets.length || r.targets.every((t) => t.shopStatus === 'DELETED')) continue;
       const k = ideaKey(r.sourceStoreId!, r.sourceProductId!);
       const cur = map.get(k) ?? { listings: 0, stores: [], running: false, lastAt: r.createdAt };
       cur.listings++;
@@ -94,9 +108,15 @@ export class IdeasPublishService {
 
   /** Các lượt đăng từ sản phẩm này; link chỉ có khi người xem mở được lượt đăng đó. */
   async listingsOf(storeId: number, productId: string, actor: AuthUser) {
+    const visible = await this.visibleTargets(actor);
     const rows = await this.prisma.listing.findMany({
-      where: { sourcePlatform: 'TIKTOK', sourceStoreId: storeId, sourceProductId: productId, targets: { some: { OR: [{ shopStatus: null }, { shopStatus: { not: 'DELETED' } }] } } },
-      include: { targets: { select: { storeName: true, status: true, shopStatus: true }, orderBy: { createdAt: 'asc' } }, createdBy: { select: { name: true } } },
+      where: {
+        sourcePlatform: 'TIKTOK',
+        sourceStoreId: storeId,
+        sourceProductId: productId,
+        targets: { some: { AND: [visible, { OR: [{ shopStatus: null }, { shopStatus: { not: 'DELETED' } }] }] } },
+      },
+      include: { targets: { where: visible, select: { storeName: true, status: true, shopStatus: true }, orderBy: { createdAt: 'asc' } }, createdBy: { select: { name: true } } },
       orderBy: { createdAt: 'desc' },
     });
     return rows.map((l) => ({

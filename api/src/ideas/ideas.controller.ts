@@ -23,9 +23,9 @@ export class IdeasController {
   }
 
   @Get('products')
-  async list(@Query() query: Record<string, string>) {
+  async list(@Query() query: Record<string, string>, @CurrentUser() me: AuthUser) {
     const r = await this.ideas.list(query);
-    const published = await this.publish.publishedFor(r.data);
+    const published = await this.publish.publishedFor(r.data, me);
     return { ...r, data: r.data.map((p) => ({ ...p, published: published.get(`${p.storeId}:${p.productId}`) ?? null })) };
   }
 
