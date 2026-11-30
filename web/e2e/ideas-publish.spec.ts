@@ -117,12 +117,17 @@ test("giá theo TikTok mặc định; điều chỉnh % làm đổi giá; đổi
   await expect(own).toBeVisible({ timeout: 15_000 });
   const before = Number(await own.inputValue());
   expect(before).toBeGreaterThan(0);
+  // Giá gạch ngang tự tính = giá bán × 1.3
+  await expect(box.getByLabel("Giá gạch ngang", { exact: true })).toHaveValue("multiply");
+  await expect(box.getByLabel("Hệ số giá gạch ngang")).toHaveValue("1.3");
+  const cmpInput = page.locator('#sec-options input.own[aria-label^="Giá gạch ngang "]').first();
+  await expect(cmpInput).toHaveValue((Math.round(before * 1.3 * 100) / 100).toFixed(2));
 
   // +10% và làm tròn .99: giá riêng đổi theo, nút Đăng khoá trong lúc khớp lại
   await box.getByLabel("Điều chỉnh").selectOption("percent");
   await box.getByLabel("Phần trăm điều chỉnh").fill("10");
   await box.getByLabel("Làm tròn lên .99").check();
-  await expect(box.getByText(/Ví dụ: \$37\.00 → \$40\.99/)).toBeVisible();
+  await expect(box.getByText(/bán \$40\.99, gạch ngang \$53\.99/)).toBeVisible();
   await expect.poll(async () => Number(await page.locator('#sec-options input.own[aria-label^="Giá "]:not([aria-label^="Giá gạch"])').first().inputValue()), { timeout: 20_000 }).not.toBe(before);
   const after = Number(await page.locator('#sec-options input.own[aria-label^="Giá "]:not([aria-label^="Giá gạch"])').first().inputValue());
   expect(Math.round((after % 1) * 100)).toBe(99);

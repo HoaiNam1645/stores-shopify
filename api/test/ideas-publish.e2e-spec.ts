@@ -226,16 +226,22 @@ describe('Đăng sản phẩm từ Ideas', () => {
     const m = (await w.user.post(`${ideaPath(w)}/match`).send({ templateId: w.templateId }).expect(200)).body;
     expect(m.pricing).toMatchObject({ source: 'TIKTOK', priced: 6, unpriced: [], merged: 0, min: 37, max: 41 });
     const byKey = new Map(m.variants.map((v: { key: string }) => [v.key, v]));
-    expect(byKey.get('Hoodie / Black / S')).toEqual({ key: 'Hoodie / Black / S', price: 37, compareAtPrice: 49.99, disabled: false });
-    // Không có giá gạch TikTok: 0 = không dùng giá gạch của template
-    expect(byKey.get('Hoodie / White / 2XL')).toEqual({ key: 'Hoodie / White / 2XL', price: 41, compareAtPrice: 0, disabled: false });
+    // Giá gạch mặc định = giá bán × 1.3 (kể cả khi TikTok không có giá gạch)
+    expect(byKey.get('Hoodie / Black / S')).toEqual({ key: 'Hoodie / Black / S', price: 37, compareAtPrice: 48.1, disabled: false });
+    expect(byKey.get('Hoodie / White / 2XL')).toEqual({ key: 'Hoodie / White / 2XL', price: 41, compareAtPrice: 53.3, disabled: false });
+    // Theo TikTok: có thì dùng; không có thì 0 = không dùng giá gạch của template
+    const tk = (await w.user.post(`${ideaPath(w)}/match`).send({ templateId: w.templateId, priceRule: { compare: { mode: 'tiktok' } } }).expect(200)).body;
+    const tkKey = new Map(tk.variants.map((v: { key: string }) => [v.key, v]));
+    expect(tkKey.get('Hoodie / Black / S')).toMatchObject({ price: 37, compareAtPrice: 49.99 });
+    expect(tkKey.get('Hoodie / White / 2XL')).toMatchObject({ price: 41, compareAtPrice: 0 });
+    await w.user.post(`${ideaPath(w)}/match`).send({ templateId: w.templateId, priceRule: { compare: { mode: 'multiply', factor: 0.9 } } }).expect(400);
 
     const t = (await w.user.post(`${ideaPath(w)}/match`).send({ templateId: w.templateId, priceSource: 'TEMPLATE' }).expect(200)).body;
     expect(t.pricing).toMatchObject({ source: 'TEMPLATE', priced: 0 });
     expect(t.variants.every((v: { disabled: boolean }) => v.disabled)).toBe(true);
 
     const r = (await w.user.post(`${ideaPath(w)}/match`).send({ templateId: w.templateId, priceRule: { mode: 'percent', value: 10, round99: true } }).expect(200)).body;
-    expect(r.variants.find((v: { key: string }) => v.key === 'Hoodie / Black / S')).toMatchObject({ price: 40.99, compareAtPrice: 54.99 });
+    expect(r.variants.find((v: { key: string }) => v.key === 'Hoodie / Black / S')).toMatchObject({ price: 40.99, compareAtPrice: 53.99 });
     await w.user.post(`${ideaPath(w)}/match`).send({ templateId: w.templateId, priceRule: { mode: 'percent', value: -95 } }).expect(400);
 
     // Đăng: Shopify nhận đúng giá TikTok
@@ -246,8 +252,8 @@ describe('Đăng sản phẩm từ Ideas', () => {
     await runner.drain();
     const sent = ctx.catalog.product('store-a.myshopify.com', created.id)!.input.variants as { optionValues: { name: string }[]; price: string; compareAtPrice: string | null }[];
     const v = (color: string, size: string) => sent.find((x) => x.optionValues.some((o) => o.name === color) && x.optionValues.some((o) => o.name === size))!;
-    expect([v('Black', 'S').price, v('Black', 'S').compareAtPrice]).toEqual(['37.00', '49.99']);
-    expect([v('White', '2XL').price, v('White', '2XL').compareAtPrice]).toEqual(['41.00', null]);
+    expect([v('Black', 'S').price, v('Black', 'S').compareAtPrice]).toEqual(['37.00', '48.10']);
+    expect([v('White', '2XL').price, v('White', '2XL').compareAtPrice]).toEqual(['41.00', '53.30']);
   });
 
   it('biến thể TikTok không có giá: dùng giá template; template giá 0 thì chặn đăng', async () => {

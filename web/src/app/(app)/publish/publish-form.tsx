@@ -44,6 +44,10 @@ function CheckIcon({ level }: { level: Check["level"] }) {
   return <span className={`check-icon ${level}`} role="img" aria-label={map[level][1]}>{map[level][0]}</span>;
 }
 
+/** So hai quy tắc giá theo giá trị (không phụ thuộc thứ tự trường JSON server trả về). */
+const ruleSig = (r: PriceRule | null | undefined) =>
+  r ? [r.mode, r.value, r.round99, r.compare?.mode ?? "multiply", r.compare?.factor ?? 1.3].join("|") : "";
+
 export function PublishForm({ listing, initialTemplateId, idea }: { listing?: ListingView; initialTemplateId?: string; idea?: { storeId: number; productId: string } }) {
   const router = useRouter();
   const editing = !!listing;
@@ -250,7 +254,7 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
   const matchError = matchFail?.templateId === input.templateId ? matchFail.message : null;
   // Đang khớp lại: đổi template, đổi nguồn giá hoặc quy tắc (kể cả lúc còn chờ gõ xong số điều chỉnh).
   const matchStale =
-    match?.templateId !== input.templateId || match.priceSource !== priceSource || JSON.stringify(match.priceRule) !== ruleKey || ruleKey !== JSON.stringify(priceRule);
+    match?.templateId !== input.templateId || match.priceSource !== priceSource || ruleSig(match.priceRule) !== ruleSig(JSON.parse(ruleKey) as PriceRule) || ruleKey !== JSON.stringify(priceRule);
   const matching = !!idea && !!prep && !!input.templateId && !matchError && matchStale;
   // Gợi ý chưa chắc chắn: phải bấm "Đúng template này" (hoặc tự chọn template) mới đăng được.
   const needConfirm = autoTemplate && suggest?.confidence === "medium" && input.templateId === suggest.templateId && !tplConfirmed;

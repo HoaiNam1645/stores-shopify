@@ -261,29 +261,49 @@ function tiktokPrices(
 // Điều chỉnh giá theo quy tắc của lô / lượt đăng
 // ---------------------------------------------------------------------------
 
+export interface CompareRule {
+  /** multiply: giá bán × factor (mặc định 1.3); tiktok: giá gạch TikTok nếu có; none: không có giá gạch. */
+  mode: 'multiply' | 'tiktok' | 'none';
+  factor: number;
+}
+
 export interface PriceRule {
   /** none: giữ nguyên; percent: +value% (âm = giảm); amount: +value USD. */
   mode: 'none' | 'percent' | 'amount';
   value: number;
-  /** Làm tròn lên x.99 (không bao giờ hạ giá). */
+  /** Làm tròn lên x.99 (không bao giờ hạ giá), áp cho cả giá bán và giá gạch. */
   round99: boolean;
+  /** Giá gạch ngang khi đăng. */
+  compare: CompareRule;
 }
 
-export const NO_RULE: PriceRule = { mode: 'none', value: 0, round99: false };
+export const DEFAULT_COMPARE: CompareRule = { mode: 'multiply', factor: 1.3 };
+export const NO_RULE: PriceRule = { mode: 'none', value: 0, round99: false, compare: DEFAULT_COMPARE };
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 
-export function applyPriceRule(price: number, rule: PriceRule): number {
-  let p = rule.mode === 'percent' ? price * (1 + rule.value / 100) : rule.mode === 'amount' ? price + rule.value : price;
-  p = cents(Math.max(0, p));
-  if (rule.round99 && p > 0 && Math.round((p % 1) * 100) !== 99) p = cents(Math.floor(p) + 0.99);
-  return p;
+function round99(p: number, on: boolean): number {
+  return on && p > 0 && Math.round((p % 1) * 100) !== 99 ? cents(Math.floor(p) + 0.99) : p;
 }
 
-/** Giá bán + giá gạch sau quy tắc; giá gạch không còn lớn hơn giá bán thì bỏ. */
+export function applyPriceRule(price: number, rule: Pick<PriceRule, 'mode' | 'value' | 'round99'>): number {
+  const p = rule.mode === 'percent' ? price * (1 + rule.value / 100) : rule.mode === 'amount' ? price + rule.value : price;
+  return round99(cents(Math.max(0, p)), rule.round99);
+}
+
+/**
+ * Giá bán + giá gạch sau quy tắc. Giá gạch mặc định = giá bán (đã điều chỉnh) × 1.3; theo TikTok thì lấy giá gạch
+ * TikTok qua cùng điều chỉnh. Giá gạch không lớn hơn giá bán thì bỏ.
+ */
 export function priceWithRule(tp: TikTokPrice, rule: PriceRule): { price: number; compareAtPrice: number | null } {
   const price = applyPriceRule(tp.price, rule);
-  const cmp = tp.compareAtPrice === null ? null : applyPriceRule(tp.compareAtPrice, rule);
+  const c = rule.compare ?? DEFAULT_COMPARE;
+  const cmp =
+    c.mode === 'multiply'
+      ? round99(cents(price * c.factor), rule.round99)
+      : c.mode === 'tiktok' && tp.compareAtPrice !== null
+        ? applyPriceRule(tp.compareAtPrice, rule)
+        : null;
   return { price, compareAtPrice: cmp !== null && cmp > price ? cmp : null };
 }
 

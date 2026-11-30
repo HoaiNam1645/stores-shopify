@@ -87,13 +87,20 @@ export interface IdeaPrepare {
 
 /** POST /ideas/products/:s/:p/match */
 /** Điều chỉnh giá TikTok khi đăng (api/src/ideas/idea-publish.ts). */
+export interface CompareRule {
+  /** multiply: giá bán × factor; tiktok: giá gạch TikTok nếu có; none: không có giá gạch. */
+  mode: "multiply" | "tiktok" | "none";
+  factor: number;
+}
 export interface PriceRule {
   mode: "none" | "percent" | "amount";
   value: number;
   round99: boolean;
+  compare: CompareRule;
 }
 export type PriceSource = "TIKTOK" | "TEMPLATE";
-export const NO_RULE: PriceRule = { mode: "none", value: 0, round99: false };
+/** Mặc định: giữ giá TikTok, giá gạch = giá bán × 1.3. */
+export const NO_RULE: PriceRule = { mode: "none", value: 0, round99: false, compare: { mode: "multiply", factor: 1.3 } };
 
 export interface IdeaMatch {
   templateId: string;

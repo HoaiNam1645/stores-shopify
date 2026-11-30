@@ -166,8 +166,19 @@ describe('giá TikTok theo biến thể', () => {
     expect(applyPriceRule(36.99, { mode: 'none', value: 0, round99: true })).toBe(36.99);
     expect(applyPriceRule(40.7, { mode: 'none', value: 0, round99: true })).toBe(40.99);
     expect(applyPriceRule(10, { mode: 'amount', value: -20, round99: false })).toBe(0);
-    // Giá gạch sau làm tròn không còn lớn hơn giá bán thì bỏ
-    expect(priceWithRule({ price: 37.2, compareAtPrice: 37.5, sources: 1, mixed: false }, { mode: 'none', value: 0, round99: true })).toEqual({ price: 37.99, compareAtPrice: null });
-    expect(priceWithRule({ price: 37, compareAtPrice: 49, sources: 1, mixed: false }, { mode: 'percent', value: 10, round99: true })).toEqual({ price: 40.99, compareAtPrice: 53.99 });
+  });
+
+  it('giá gạch: mặc định giá bán × 1.3 (sau điều chỉnh, theo làm tròn); theo TikTok; không dùng', () => {
+    const tp = { price: 37, compareAtPrice: 49, sources: 1, mixed: false };
+    const rule = (over: object = {}) => ({ mode: 'none' as const, value: 0, round99: false, compare: { mode: 'multiply' as const, factor: 1.3 }, ...over });
+    expect(priceWithRule(tp, rule())).toEqual({ price: 37, compareAtPrice: 48.1 });
+    expect(priceWithRule({ ...tp, compareAtPrice: null }, rule())).toEqual({ price: 37, compareAtPrice: 48.1 });
+    expect(priceWithRule(tp, rule({ mode: 'percent', value: 10, round99: true }))).toEqual({ price: 40.99, compareAtPrice: 53.99 });
+    expect(priceWithRule(tp, rule({ compare: { mode: 'multiply', factor: 1.5 } }))).toEqual({ price: 37, compareAtPrice: 55.5 });
+    // Theo TikTok: dùng giá gạch TikTok qua cùng điều chỉnh; không lớn hơn giá bán thì bỏ
+    expect(priceWithRule(tp, rule({ mode: 'percent', value: 10, round99: true, compare: { mode: 'tiktok', factor: 1.3 } }))).toEqual({ price: 40.99, compareAtPrice: 53.99 });
+    expect(priceWithRule({ price: 37.2, compareAtPrice: 37.5, sources: 1, mixed: false }, rule({ round99: true, compare: { mode: 'tiktok', factor: 1.3 } }))).toEqual({ price: 37.99, compareAtPrice: null });
+    expect(priceWithRule({ ...tp, compareAtPrice: null }, rule({ compare: { mode: 'tiktok', factor: 1.3 } }))).toEqual({ price: 37, compareAtPrice: null });
+    expect(priceWithRule(tp, rule({ compare: { mode: 'none', factor: 1.3 } }))).toEqual({ price: 37, compareAtPrice: null });
   });
 });

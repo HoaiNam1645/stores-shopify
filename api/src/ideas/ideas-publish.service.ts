@@ -9,7 +9,7 @@ import { TemplatesService } from '../templates/templates.service.js';
 import { uploadView, UploadsService, type UploadView } from '../uploads/uploads.service.js';
 import { MAX_IMAGES } from '../listings/listing-input.js';
 import { IdeaImageFetcher } from './idea-images.fetcher.js';
-import { cleanIdeaTitle, imageKey, matchTemplate, NO_RULE, planImages, priceWithRule } from './idea-publish.js';
+import { cleanIdeaTitle, DEFAULT_COMPARE, imageKey, matchTemplate, NO_RULE, planImages, priceWithRule } from './idea-publish.js';
 import { IdeasService } from './ideas.service.js';
 import { suggestTemplate, type SuggestTemplate, type TemplateSuggestion } from './template-suggest.js';
 
@@ -18,6 +18,12 @@ export const priceRuleSchema = z
     mode: z.enum(['none', 'percent', 'amount']).default('none'),
     value: z.number().min(-90, 'Giảm tối đa 90%').max(1000, 'Tăng tối đa 1000').default(0),
     round99: z.boolean().default(false),
+    compare: z
+      .object({
+        mode: z.enum(['multiply', 'tiktok', 'none']).default('multiply'),
+        factor: z.number().min(1.01, 'Hệ số giá gạch phải lớn hơn 1').max(5, 'Hệ số giá gạch tối đa 5').default(1.3),
+      })
+      .default(DEFAULT_COMPARE),
   })
   .default(NO_RULE);
 
