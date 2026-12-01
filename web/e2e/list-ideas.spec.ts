@@ -1,0 +1,74 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import { ADMIN_STATE, expectCardsContainContent, expectNoHorizontalOverflow, hideDevOverlay } from "./helpers";
+
+/** List Ideas: tra cứu nguồn sản phẩm tham khảo (dữ liệu thật, cần LIST_IDEAS_* trong api/.env). */
+test.use({ storageState: ADMIN_STATE });
+test.setTimeout(120_000);
+
+test.beforeAll(async ({ browser }) => {
+  const ctx = await browser.newContext({ storageState: ADMIN_STATE });
+  const r = await ctx.request.post("/api/list-ideas/lookup", { data: { q: "calendar" } });
+  test.skip(r.status() === 503, "Chưa cấu hình nguồn List Ideas");
+  await ctx.close();
+});
+
+test("tìm theo từ khoá: lưới sản phẩm; sắp theo đang lên; tải thêm", async ({ page }) => {
+  await page.goto("/list-ideas");
+  await hideDevOverlay(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("List Ideas");
+  await page.getByLabel("Từ khoá, link sản phẩm hoặc link shop").fill("embroidered sweatshirt");
+  await page.getByRole("button", { name: "Tìm" }).click();
+  await expect(page).toHaveURL(/q=embroidered/);
+  const cards = page.locator(".idea-card");
+  await expect(cards.first()).toBeVisible({ timeout: 60_000 });
+  const n = await cards.count();
+  expect(n).toBeGreaterThan(10);
+  await page.getByLabel("Sắp xếp").selectOption("trending");
+  await expect(page.getByText(`Sắp lại ${n} sản phẩm đã tải`)).toBeVisible();
+  await page.getByRole("button", { name: "Tải thêm" }).click();
+  await expect.poll(() => cards.count(), { timeout: 60_000 }).toBeGreaterThan(n);
+});
+
+test("link sản phẩm: thẻ shop; xem mọi sản phẩm của shop; trang chi tiết", async ({ page }) => {
+  // Lấy một sản phẩm thật từ kết quả tìm, rồi dán dạng đường dẫn sản phẩm
+  const r = await (await page.request.post("/api/list-ideas/lookup", { data: { q: "funny calendar 2027" } })).json();
+  const id = r.items[0].listingId as string;
+  await page.goto("/list-ideas");
+  await page.getByLabel("Từ khoá, link sản phẩm hoặc link shop").fill(`/listing/${id}/some-title`);
+  await page.getByRole("button", { name: "Tìm" }).click();
+  const shop = page.locator(".li-shop");
+  await expect(shop).toBeVisible({ timeout: 60_000 });
+  await expect(shop).toContainText("Đã bán (cả shop)");
+  await shop.getByRole("link", { name: "Xem mọi sản phẩm của shop" }).click();
+  await expect(page.getByText(/sản phẩm đang bán của/)).toBeVisible({ timeout: 60_000 });
+
+  await page.goto(`/list-ideas/${id}`);
+  await hideDevOverlay(page);
+  await expect(page.locator(".idea-bigprice")).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByText("Yêu thích", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Mở trang gốc ↗" }).first()).toHaveAttribute("target", "_blank");
+});
+
+test("ô nhập không nhận ra: báo lỗi rõ", async ({ page }) => {
+  await page.goto("/list-ideas?q=https%3A%2F%2Fexample.com%2Fabout");
+  await expect(page.locator(".alert-danger")).toContainText("Không nhận ra link");
+});
+
+for (const width of [1280, 390]) {
+  test(`${width}px: không tràn ngang`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/list-ideas?q=calendar");
+    await hideDevOverlay(page);
+    await expect(page.locator(".idea-card").first()).toBeVisible({ timeout: 60_000 });
+    await expectNoHorizontalOverflow(page);
+    await expectCardsContainContent(page);
+  });
+}
+
+test("không có lỗi truy cập nghiêm trọng (axe)", async ({ page }) => {
+  await page.goto("/list-ideas?q=calendar");
+  await expect(page.locator(".idea-card").first()).toBeVisible({ timeout: 60_000 });
+  const r = await new AxeBuilder({ page }).exclude("nextjs-portal").analyze();
+  expect(r.violations.filter((v) => v.impact === "critical" || v.impact === "serious").map((v) => `${v.id}: ${v.nodes.map((x) => x.target).join(" | ")}`)).toEqual([]);
+});

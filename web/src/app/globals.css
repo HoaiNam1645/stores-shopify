@@ -587,3 +587,15 @@ dialog.modal.sf-dialog[open] { display: flex; flex-direction: column; }
 .tpl-suggest-why { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-2); }
 .bulk-tpl { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .bulk-tpl .input { min-width: 0; }
+
+/* List Ideas */
+.li-search { gap: 10px; }
+.li-shop { gap: 12px; }
+.li-shop-head { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.li-shop-icon { width: 48px; height: 48px; border-radius: 8px; object-fit: cover; background: var(--neutral-chip); flex: none; }
+.li-shop-name { font-size: 17px; overflow-wrap: anywhere; }
+.li-shop-title { margin: 2px 0 0; overflow-wrap: anywhere; }
+.li-kpis { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 16px; }
+.li-kpis dt { font-size: 12px; color: var(--text-muted); }
+.li-kpis dd { margin: 2px 0 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.li-desc { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-2); line-height: 1.55; max-height: 480px; overflow-y: auto; }

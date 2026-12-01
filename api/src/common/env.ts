@@ -18,6 +18,8 @@ export interface AppEnv {
   publishConcurrency: number;
   /** API Ideas của Feline (sản phẩm TikTok). Thiếu URL/token = tính năng Ideas tắt. */
   felineIdeas: { url: string; token: string; team: string } | null;
+  /** List Ideas: nguồn sản phẩm tham khảo (API công khai, khoá app). null = chưa cấu hình. */
+  listIdeas: { url: string; key: string; secret: string; imageHosts: string[] } | null;
   /** DigitalOcean Spaces (S3) cho ảnh. null = lưu ổ đĩa (uploadDir). */
   spaces: { endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string; prefix: string } | null;
 }
@@ -67,6 +69,15 @@ export function loadEnv(): AppEnv {
     felineIdeas:
       process.env.FELINE_IDEAS_URL && process.env.FELINE_IDEAS_TOKEN
         ? { url: process.env.FELINE_IDEAS_URL.replace(/\/+$/, ''), token: process.env.FELINE_IDEAS_TOKEN, team: process.env.FELINE_IDEAS_TEAM ?? 'G024' }
+        : null,
+    listIdeas:
+      process.env.LIST_IDEAS_API_URL && process.env.LIST_IDEAS_KEY && process.env.LIST_IDEAS_SECRET
+        ? {
+            url: process.env.LIST_IDEAS_API_URL.replace(/\/+$/, ''),
+            key: process.env.LIST_IDEAS_KEY,
+            secret: process.env.LIST_IDEAS_SECRET,
+            imageHosts: (process.env.LIST_IDEAS_IMAGE_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean),
+          }
         : null,
     spaces: spacesFromEnv(),
   };

@@ -13,3 +13,8 @@ process.env.PUBLISH_WORKER = 'false';
 process.env.UPLOAD_DIR = `${(await import('node:os')).tmpdir()}/macor-test-uploads-${process.pid}`;
 // Test không bao giờ ghi lên Spaces thật.
 for (const k of Object.keys(process.env)) if (k.startsWith('SPACES_')) delete process.env[k];
+// Test không gọi nguồn List Ideas thật (client được thay bằng bản giả).
+process.env.LIST_IDEAS_API_URL = 'https://list-ideas.test/v1';
+process.env.LIST_IDEAS_KEY = 'test-key';
+process.env.LIST_IDEAS_SECRET = 'test-secret';
+process.env.LIST_IDEAS_IMAGE_HOSTS = '.img.test';

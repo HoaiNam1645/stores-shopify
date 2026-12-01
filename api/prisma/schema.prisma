@@ -475,3 +475,51 @@ model ListingBatchItem {
   @@index([batchId, position])
   @@map("listing_batch_items")
 }
+
+/// List Ideas: shop nguồn tham khảo (lưu mỗi lần tra cứu).
+model ListIdeaShop {
+  shopId        String            @id @map("shop_id")
+  name          String
+  title         String?
+  url           String?
+  iconUrl       String?           @map("icon_url")
+  currency      String?
+  /// Tổng đơn đã bán của shop (nguồn không cho số bán từng sản phẩm).
+  soldCount     Int               @default(0) @map("sold_count")
+  reviewCount   Int               @default(0) @map("review_count")
+  reviewAverage Float?            @map("review_average")
+  activeCount   Int               @default(0) @map("active_count")
+  openedAt      DateTime?         @map("opened_at")
+  syncedAt      DateTime          @default(now()) @map("synced_at")
+  products      ListIdeaProduct[]
+
+  @@index([name])
+  @@map("list_idea_shops")
+}
+
+/// List Ideas: sản phẩm tham khảo.
+model ListIdeaProduct {
+  listingId      String        @id @map("listing_id")
+  shopId         String        @map("shop_id")
+  shop           ListIdeaShop? @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+  title          String
+  description    String?
+  url            String?
+  price          Float
+  currency       String
+  image          String?
+  images         Json          @default("[]")
+  favorites      Int           @default(0)
+  tags           String[]
+  hasVariations  Boolean       @default(false) @map("has_variations")
+  personalizable Boolean       @default(false)
+  listedAt       DateTime?     @map("listed_at")
+  /// Đánh giá của sản phẩm (lấy khi mở chi tiết): tổng và 30 ngày gần nhất.
+  reviewCount    Int?          @map("review_count")
+  reviews30d     Int?          @map("reviews_30d")
+  detailSyncedAt DateTime?     @map("detail_synced_at")
+  syncedAt       DateTime      @default(now()) @map("synced_at")
+
+  @@index([shopId])
+  @@map("list_idea_products")
+}

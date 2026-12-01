@@ -16,6 +16,7 @@ const MAIN: NavItem[] = [
   { label: "Store", href: "/stores" },
   { label: "Template", href: "/templates" },
   { label: "Ideas TikTok", href: "/ideas" },
+  { label: "List Ideas", href: "/list-ideas" },
   { label: "Đăng sản phẩm", href: "/publish" },
   { label: "Lịch sử đăng", href: "/history" },
   { label: "Thống kê", href: "/analytics", adminOnly: true },

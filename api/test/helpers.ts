@@ -13,6 +13,8 @@ import { FxSource } from '../src/analytics/fx.service.js';
 import { ShopifyQl } from '../src/analytics/shopifyql.js';
 import { FakeFxSource, FakeShopifyQl } from './fake-analytics.js';
 import { FelineIdeasClient } from '../src/ideas/feline-ideas.client.js';
+import { ListIdeasClient } from '../src/list-ideas/list-ideas.client.js';
+import { FakeListIdeas } from './fake-list-ideas.js';
 import { FakeCatalog } from './fake-catalog.js';
 import { FakeFeline, felineClientFrom } from './fake-feline.js';
 import {
@@ -74,6 +76,7 @@ export interface TestContext {
   ql: FakeShopifyQl;
   feline: FakeFeline;
   images: FakeImages;
+  listIdeas: FakeListIdeas;
 }
 
 export async function createTestApp(): Promise<TestContext> {
@@ -82,6 +85,8 @@ export async function createTestApp(): Promise<TestContext> {
   const ql = new FakeShopifyQl();
   const feline = new FakeFeline();
   const images = new FakeImages();
+  const listIdeas = new FakeListIdeas();
+  listIdeas.reset();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(ShopifyClient)
     .useValue(shopify)
@@ -95,15 +100,17 @@ export async function createTestApp(): Promise<TestContext> {
     .useValue(felineClientFrom(feline))
     .overrideProvider(IdeaImageFetcher)
     .useValue(images)
+    .overrideProvider(ListIdeasClient)
+    .useValue(listIdeas)
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });
   setupApp(app);
   await app.init();
-  return { app, prisma: app.get(PrismaService), shopify, catalog, ql, feline, images };
+  return { app, prisma: app.get(PrismaService), shopify, catalog, ql, feline, images, listIdeas };
 }
 
 export async function resetDb(prisma: PrismaService): Promise<void> {
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE audit_logs, listing_batch_items, listing_batches, idea_images, idea_products, idea_stores, idea_sync_runs, analytics_daily, analytics_breakdowns, fx_rates, listing_targets, listings, uploads, banned_keywords, templates, stores, users RESTART IDENTITY CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE list_idea_products, list_idea_shops, audit_logs, listing_batch_items, listing_batches, idea_images, idea_products, idea_stores, idea_sync_runs, analytics_daily, analytics_breakdowns, fx_rates, listing_targets, listings, uploads, banned_keywords, templates, stores, users RESTART IDENTITY CASCADE');
 }
 
 export async function createUser(

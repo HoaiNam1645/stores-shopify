@@ -1,0 +1,69 @@
+/** Khớp với api/src/list-ideas. */
+export type ListSort = "relevance" | "newest" | "price_asc" | "price_desc";
+
+export interface ListIdeaShop {
+  shopId: string;
+  name: string;
+  title: string | null;
+  url: string | null;
+  iconUrl: string | null;
+  currency: string | null;
+  soldCount: number;
+  reviewCount: number;
+  reviewAverage: number | null;
+  activeCount: number;
+  openedAt: string | null;
+  ageDays: number | null;
+}
+
+export interface ListIdeaItem {
+  listingId: string;
+  shopId: string;
+  shopName: string | null;
+  title: string;
+  url: string | null;
+  price: number;
+  currency: string;
+  image: string | null;
+  favorites: number;
+  hasVariations: boolean;
+  personalizable: boolean;
+  listedAt: string | null;
+  ageDays: number | null;
+  /** Lượt yêu thích mỗi ngày kể từ lúc đăng. */
+  favPerDay: number | null;
+}
+
+export interface ListLookup {
+  kind: "search" | "listing" | "shop";
+  query: string;
+  shop: ListIdeaShop | null;
+  items: ListIdeaItem[];
+  total: number;
+  nextOffset: number | null;
+}
+
+export interface ListIdeaDetail extends ListIdeaItem {
+  description: string | null;
+  images: string[];
+  tags: string[];
+  reviewCount: number | null;
+  reviews30d: number | null;
+  shop: ListIdeaShop | null;
+}
+
+export function money(n: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(n);
+  } catch {
+    return `${n.toFixed(2)} ${currency}`;
+  }
+}
+
+/** "10 ngày", "3 tháng", "2 năm". */
+export function ageText(days: number | null): string {
+  if (days === null) return "—";
+  if (days < 60) return `${days} ngày`;
+  if (days < 730) return `${Math.round(days / 30)} tháng`;
+  return `${Math.round(days / 365)} năm`;
+}
