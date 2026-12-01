@@ -75,7 +75,8 @@ test("chọn sàn Shopify: xem store, tải thêm, cào, xem Đã cào, chi ti�
   await bar.getByRole("button", { name: "Xác nhận cào 48 sản phẩm" }).click();
   await expect(page.getByText("Đã cào và lưu 48 sản phẩm")).toBeVisible({ timeout: 30_000 });
   await page.getByRole("link", { name: "Xem trong Đã cào" }).click();
-  await expect(page.locator(".li-crawl-title")).toContainText("Shopify · Shop");
+  await expect(page.locator(".li-crawl-title .li-src")).toHaveText("Shopify");
+  await expect(page.locator(".li-crawl-title .chip")).toHaveText("Shop");
   await expect(page.locator(".li-crawl-title")).toContainText("E2E Gifts");
   await expect(cards).toHaveCount(48);
   await expect(page.locator(".li-shop")).toContainText(DOMAIN);
@@ -88,6 +89,17 @@ test("chọn sàn Shopify: xem store, tải thêm, cào, xem Đã cào, chi ti�
   await expect(page.locator(".data-table")).toContainText("$25.00");
   await expect(page.locator(".li-desc")).toHaveText("Great mug");
   expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
+
+  // Danh sách: lọc theo sàn, tìm theo tên miền
+  await page.goto("/list-ideas?tab=saved&source=shopify");
+  await expect(page.getByLabel("Sàn")).toHaveValue("shopify");
+  const crawl = page.locator(".li-crawl-card", { hasText: "E2E Gifts" });
+  await expect(crawl).toContainText(DOMAIN);
+  await expect(page.locator(".li-crawl-card .li-src").first()).toHaveText("Shopify");
+  await page.getByLabel("Tìm lần cào").fill("e2e-gifts");
+  await expect(page.locator(".li-crawl-card")).toHaveCount(1);
+  await page.getByLabel("Sàn").selectOption("market");
+  await expect(page.locator(".li-crawl-card", { hasText: "E2E Gifts" })).toHaveCount(0);
 
   // Tra cứu lại store: báo đã cào; rồi xoá lần cào
   await page.goto(`/list-ideas?tab=lookup&src=shopify&q=${encodeURIComponent(`https://${DOMAIN}`)}`);

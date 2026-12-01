@@ -317,7 +317,9 @@ export class ListIdeasService {
       take: 200,
       include: { createdBy: { select: { id: true, name: true } }, items: { orderBy: { position: 'asc' }, take: 4, select: { product: { select: { image: true } } } } },
     });
-    return rows.map((c) => ({ id: c.id, source: c.source, kind: c.kind, query: c.query, total: c.total, count: c.count, withReviews: c.withReviews, crawledAt: c.crawledAt, createdBy: c.createdBy, thumbs: c.items.map((i) => i.product.image).filter(Boolean) }));
+    const shopIds = [...new Set(rows.map((c) => c.shopId).filter((x): x is string => !!x))];
+    const shops = new Map((await this.prisma.listIdeaShop.findMany({ where: { shopId: { in: shopIds } }, select: { shopId: true, name: true, url: true } })).map((s) => [s.shopId, s]));
+    return rows.map((c) => ({ id: c.id, source: c.source, shopName: (c.shopId && shops.get(c.shopId)?.name) || null, shopUrl: (c.shopId && shops.get(c.shopId)?.url) || null, kind: c.kind, query: c.query, total: c.total, count: c.count, withReviews: c.withReviews, crawledAt: c.crawledAt, createdBy: c.createdBy, thumbs: c.items.map((i) => i.product.image).filter(Boolean) }));
   }
 
   /** Sản phẩm đã cào của một lần cào, từ dữ liệu đã lưu (không gọi nguồn). */

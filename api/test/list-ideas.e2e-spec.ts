@@ -180,7 +180,7 @@ describe('List Ideas: store Shopify (trình duyệt đọc, server lưu)', () =>
     const view = (await u.get(`/api/list-ideas/crawls/${r.id}`).expect(200)).body;
     expect(view.items[0]).toMatchObject({ listingId: 'shp-9004', source: 'shopify', price: 16, priceMax: 19, variantCount: 2, productType: 'Mug', shopName: 'Gifty Gifts' });
     const list = (await u.get('/api/list-ideas/crawls').expect(200)).body.crawls;
-    expect(list[0]).toMatchObject({ source: 'shopify', kind: 'shop', thumbs: ['https://cdn.shop.test/mug-4.jpg'] });
+    expect(list[0]).toMatchObject({ source: 'shopify', kind: 'shop', shopName: 'Gifty Gifts', shopUrl: 'https://gifty.test', thumbs: ['https://cdn.shop.test/mug-4.jpg'] });
   });
 
   it('collection và một sản phẩm là các bản riêng', async () => {

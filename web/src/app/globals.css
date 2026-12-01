@@ -613,3 +613,12 @@ a.tab { text-decoration: none; }
 .li-crawl-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .li-crawl-query { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .li-domain { overflow-wrap: anywhere; font-weight: 500; }
+.li-overview { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.li-ov { padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); border-left-width: 4px; }
+.li-ov dt { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+.li-ov dd { margin: 2px 0 0; font-size: 14px; }
+.li-ov.li-src-market { border-left-color: #c2410c; }
+.li-ov.li-src-shopify { border-left-color: #2f7d32; }
+.li-src { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; font-weight: 600; }
+.li-src.li-src-market { background: #fdeee4; color: #9a3412; }
+.li-src.li-src-shopify { background: #e6f4e7; color: #1f5f23; }
