@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/decorators.js';
 import { ListIdeasService } from './list-ideas.service.js';
@@ -22,6 +22,18 @@ export class ListIdeasController {
   @Post('crawls')
   crawl(@Body() body: unknown, @CurrentUser() me: AuthUser) {
     return this.ideas.crawl(body, me);
+  }
+
+  /** Lưu dữ liệu store Shopify trình duyệt đã đọc: { kind, domain, collection?, shop, total, items[] } */
+  @Post('imports')
+  importShopify(@Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.ideas.importShopify(body, me);
+  }
+
+  /** ?kind=shop|collection|listing&domain=&collection=&handle= */
+  @Get('imports/saved')
+  savedShopify(@Query() q: Record<string, string>) {
+    return this.ideas.savedShopify(q);
   }
 
   @Get('crawls')

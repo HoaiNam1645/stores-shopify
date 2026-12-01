@@ -135,3 +135,71 @@ describe('List Ideas: cào khi xác nhận', () => {
     await u.post('/api/list-ideas/crawls').send({ q: '/shop/NoSuchShop' }).expect(404);
   });
 });
+
+describe('List Ideas: store Shopify (trình duyệt đọc, server lưu)', () => {
+  const item = (n: number, over: Record<string, unknown> = {}) => ({
+    id: 9000 + n,
+    handle: `mug-${n}`,
+    title: `Funny Mug ${n}`,
+    bodyHtml: '<p>Nice <b>mug</b></p><script>alert(1)</script><img src="x" onerror="y()">',
+    vendor: 'Gifty',
+    productType: 'Mug',
+    tags: ['mug', 'gift'],
+    publishedAt: '2026-11-20T10:00:00-05:00',
+    images: [`https://cdn.shop.test/mug-${n}.jpg`],
+    options: [{ name: 'Size', values: ['11oz', '15oz'] }],
+    variants: [
+      { id: 1, title: '11oz', option1: '11oz', price: 16, compareAt: 25, sku: 'M11', available: true },
+      { id: 2, title: '15oz', option1: '15oz', price: 19, compareAt: null, sku: 'M15', available: true },
+    ],
+    ...over,
+  });
+  const body = (over: Record<string, unknown> = {}) => ({ kind: 'shop', domain: 'gifty.test', shop: { name: 'Gifty Gifts', currency: 'USD', productCount: 15000 }, total: 15000, items: [item(1), item(2)], ...over });
+
+  it('lưu store: giá thấp/cao, giá gạch, biến thể đủ để đăng lại; mô tả đã lọc; báo đã cào; gửi theo đợt', async () => {
+    const u = await user();
+    const r = (await u.post('/api/list-ideas/imports').send(body()).expect(201)).body.crawl;
+    expect(r).toMatchObject({ source: 'shopify', kind: 'shop', query: 'Gifty Gifts', total: 15000, count: 2, shop: { name: 'Gifty Gifts', source: 'shopify', url: 'https://gifty.test', activeCount: 15000 } });
+    const p = await ctx.prisma.listIdeaProduct.findUniqueOrThrow({ where: { listingId: 'shp-9001' } });
+    expect(p).toMatchObject({ source: 'shopify', shopId: 'shp-gifty.test', price: 16, priceMax: 19, compareAt: 25, currency: 'USD', url: 'https://gifty.test/products/mug-1', productType: 'Mug', vendor: 'Gifty', variantCount: 2, hasVariations: true });
+    expect(p.description).toBe('<p>Nice <b>mug</b></p><img src="x" />');
+    expect(p.description).not.toContain('script');
+    expect(p.description).not.toContain('onerror');
+    expect((p.variants as { sku: string }[]).map((v) => v.sku)).toEqual(['M11', 'M15']);
+
+    const saved = (await u.get('/api/list-ideas/imports/saved?kind=shop&domain=GIFTY.test').expect(200)).body.saved;
+    expect(saved).toMatchObject({ id: r.id, count: 2 });
+
+    // Đợt tiếp theo: nối thêm, không trùng
+    const more = (await u.post('/api/list-ideas/imports').send(body({ items: [item(2), item(3)], append: true })).expect(201)).body.crawl;
+    expect(more).toMatchObject({ id: r.id, count: 3 });
+    // Cào lại từ đầu: thay danh sách
+    const again = (await u.post('/api/list-ideas/imports').send(body({ items: [item(4)] })).expect(201)).body.crawl;
+    expect(again).toMatchObject({ id: r.id, count: 1 });
+
+    const view = (await u.get(`/api/list-ideas/crawls/${r.id}`).expect(200)).body;
+    expect(view.items[0]).toMatchObject({ listingId: 'shp-9004', source: 'shopify', price: 16, priceMax: 19, variantCount: 2, productType: 'Mug', shopName: 'Gifty Gifts' });
+    const list = (await u.get('/api/list-ideas/crawls').expect(200)).body.crawls;
+    expect(list[0]).toMatchObject({ source: 'shopify', kind: 'shop', thumbs: ['https://cdn.shop.test/mug-4.jpg'] });
+  });
+
+  it('collection và một sản phẩm là các bản riêng', async () => {
+    const u = await user();
+    const c = (await u.post('/api/list-ideas/imports').send(body({ kind: 'collection', collection: 'mugs', collectionTitle: 'Mugs' })).expect(201)).body.crawl;
+    expect(c).toMatchObject({ kind: 'collection', query: 'Gifty Gifts / Mugs' });
+    const one = (await u.post('/api/list-ideas/imports').send(body({ kind: 'listing', items: [item(7)] })).expect(201)).body.crawl;
+    expect(one).toMatchObject({ kind: 'listing', query: 'Funny Mug 7', total: 1, count: 1 });
+    expect(await ctx.prisma.listIdeaCrawl.count()).toBe(2);
+    await u.post('/api/list-ideas/imports').send(body({ kind: 'collection' })).expect(400);
+  });
+
+  it('từ chối dữ liệu xấu: link http, tên miền sai, không biến thể, quá nhiều', async () => {
+    const u = await user();
+    await u.post('/api/list-ideas/imports').send(body({ items: [item(1, { images: ['http://insecure.test/a.jpg'] })] })).expect(400);
+    await u.post('/api/list-ideas/imports').send(body({ items: [item(1, { images: ['javascript:alert(1)'] })] })).expect(400);
+    await u.post('/api/list-ideas/imports').send(body({ domain: 'not a domain' })).expect(400);
+    await u.post('/api/list-ideas/imports').send(body({ items: [item(1, { variants: [] })] })).expect(400);
+    await u.post('/api/list-ideas/imports').send(body({ items: Array.from({ length: 201 }, (_, i) => item(i)) })).expect(400);
+    expect(await ctx.prisma.listIdeaProduct.count()).toBe(0);
+  });
+});

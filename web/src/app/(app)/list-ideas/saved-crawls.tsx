@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ConfirmDialog } from "@/components/dialogs";
 import { useUser } from "@/components/user-context";
 import { api, ApiError } from "@/lib/api";
-import { crawlQuery, KIND_LABEL, type CrawlSummary, type ListIdeaItem } from "@/lib/list-ideas";
+import { crawlLookupHref, crawlQuery, KIND_LABEL, SOURCE_LABEL, type CrawlSummary, type ListIdeaItem } from "@/lib/list-ideas";
 import { IdeaCard, ShopCard } from "./list-ideas-browser";
 
 type SavedSort = "position" | "trending" | "favorites" | "reviews30d" | "newest" | "price_asc" | "price_desc";
@@ -102,7 +102,7 @@ function CrawlView({ id }: { id: string }) {
         <div style={{ minWidth: 0 }}>
           <Link href="/list-ideas?tab=saved" className="small">← Các lần cào</Link>
           <h2 className="li-crawl-title">
-            <span className="chip chip-neutral">{KIND_LABEL[c.kind]}</span> {c.query}
+            <span className="chip chip-neutral">{SOURCE_LABEL[c.source ?? "market"]} · {KIND_LABEL[c.kind]}</span> {c.query}
           </h2>
           <p className="small muted">
             {c.count} sản phẩm đã lưu{c.kind !== "listing" ? ` (nguồn có ${c.total.toLocaleString("vi-VN")})` : ""} · cào lúc {when(c.crawledAt)}
@@ -111,8 +111,8 @@ function CrawlView({ id }: { id: string }) {
           </p>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <Link className="btn btn-sm" href={`/list-ideas?q=${encodeURIComponent(crawlQuery(c))}`}>Tra cứu lại</Link>
-          <button type="button" className="btn btn-sm" onClick={() => void doRecrawl()} disabled={recrawl}>{recrawl ? "Đang cào lại…" : "Cào lại"}</button>
+          {crawlLookupHref(c) && <Link className="btn btn-sm" href={crawlLookupHref(c)!}>{c.source === "shopify" ? "Mở store để cào lại" : "Tra cứu lại"}</Link>}
+          {c.source !== "shopify" && <button type="button" className="btn btn-sm" onClick={() => void doRecrawl()} disabled={recrawl}>{recrawl ? "Đang cào lại…" : "Cào lại"}</button>}
           {canDelete && <button type="button" className="btn btn-sm btn-danger" onClick={() => setConfirmDelete(true)}>Xoá</button>}
         </div>
       </div>
@@ -171,7 +171,7 @@ function CrawlList() {
         <label htmlFor="li-kind" className="sr-only">Loại</label>
         <select id="li-kind" className="input" style={{ width: "auto" }} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
           <option value="">Mọi loại ({rows.length})</option>
-          {(["search", "shop", "listing"] as const).map((k) => (
+          {(["search", "shop", "collection", "listing"] as const).filter((k) => rows.some((r) => r.kind === k)).map((k) => (
             <option key={k} value={k}>{KIND_LABEL[k]} ({rows.filter((r) => r.kind === k).length})</option>
           ))}
         </select>
@@ -186,7 +186,7 @@ function CrawlList() {
               </span>
               <span className="li-crawl-info">
                 <span className="row" style={{ gap: 6, flexWrap: "nowrap", minWidth: 0 }}>
-                  <span className="chip chip-neutral">{KIND_LABEL[c.kind]}</span>
+                  <span className="chip chip-neutral">{c.source === "shopify" ? "Shopify · " : ""}{KIND_LABEL[c.kind]}</span>
                   <strong className="li-crawl-query" title={c.query}>{c.query}</strong>
                 </span>
                 <span className="small">{c.count} sản phẩm{c.withReviews ? " · kèm đánh giá" : ""}</span>

@@ -3,6 +3,7 @@ export type ListSort = "relevance" | "newest" | "price_asc" | "price_desc";
 
 export interface ListIdeaShop {
   shopId: string;
+  source?: string;
   name: string;
   title: string | null;
   url: string | null;
@@ -35,6 +36,12 @@ export interface ListIdeaItem {
   /** Có khi đã cào kèm đánh giá. */
   reviewCount: number | null;
   reviews30d: number | null;
+  /** market (mặc định) | shopify; các trường sau chỉ có với store Shopify. */
+  source?: string;
+  priceMax?: number | null;
+  compareAt?: number | null;
+  variantCount?: number | null;
+  productType?: string | null;
 }
 
 export interface ListLookup {
@@ -48,10 +55,11 @@ export interface ListLookup {
   saved: { id: string; count: number; crawledAt: string } | null;
 }
 
-export type CrawlKind = "search" | "shop" | "listing";
+export type CrawlKind = "search" | "shop" | "collection" | "listing";
 
 export interface CrawlSummary {
   id: string;
+  source?: string;
   kind: CrawlKind;
   query: string;
   total: number;
@@ -63,11 +71,25 @@ export interface CrawlSummary {
   shop?: ListIdeaShop | null;
 }
 
-export const KIND_LABEL: Record<CrawlKind, string> = { search: "Từ khoá", shop: "Shop", listing: "Sản phẩm" };
+export const KIND_LABEL: Record<CrawlKind, string> = { search: "Từ khoá", shop: "Shop", collection: "Collection", listing: "Sản phẩm" };
+
+/** Tên sàn hiển thị (không ghi tên nguồn marketplace). */
+export const SOURCE_LABEL: Record<string, string> = { market: "Marketplace", shopify: "Shopify" };
+
+/** Link xem chi tiết trong Macor: sản phẩm Shopify đọc trực tiếp từ trình duyệt theo link gốc. */
+export function detailHref(p: Pick<ListIdeaItem, "listingId" | "source" | "url">): string {
+  return p.source === "shopify" && p.url ? `/list-ideas/store-product?u=${encodeURIComponent(p.url)}` : `/list-ideas/${p.listingId}`;
+}
 
 /** Ô tra cứu để cào lại đúng nguồn của một lần cào. */
 export function crawlQuery(c: Pick<CrawlSummary, "kind" | "query">): string {
   return c.kind === "shop" ? `/shop/${c.query}` : c.kind === "listing" ? `/listing/${c.query}` : c.query;
+}
+
+/** Ô tra cứu + sàn để mở lại đúng nguồn của một lần cào. */
+export function crawlLookupHref(c: Pick<CrawlSummary, "kind" | "query" | "source"> & { shop?: ListIdeaShop | null }): string | null {
+  if (c.source === "shopify") return c.shop?.url ? `/list-ideas?tab=lookup&src=shopify&q=${encodeURIComponent(c.shop.url)}` : null;
+  return `/list-ideas?q=${encodeURIComponent(crawlQuery(c))}`;
 }
 
 export interface ListIdeaDetail extends ListIdeaItem {

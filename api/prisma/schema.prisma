@@ -480,6 +480,8 @@ model ListingBatchItem {
 /// List Ideas: shop nguồn tham khảo (lưu mỗi lần tra cứu).
 model ListIdeaShop {
   shopId        String            @id @map("shop_id")
+  /// market: nguồn marketplace; shopify: store Shopify (đọc từ trình duyệt người dùng).
+  source        String            @default("market")
   name          String
   title         String?
   url           String?
@@ -501,6 +503,7 @@ model ListIdeaShop {
 /// List Ideas: sản phẩm tham khảo.
 model ListIdeaProduct {
   listingId      String        @id @map("listing_id")
+  source         String        @default("market")
   shopId         String        @map("shop_id")
   shop           ListIdeaShop? @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
   title          String
@@ -515,6 +518,14 @@ model ListIdeaProduct {
   hasVariations  Boolean       @default(false) @map("has_variations")
   personalizable Boolean       @default(false)
   listedAt       DateTime?     @map("listed_at")
+  /// Giá cao nhất, giá gạch, loại, vendor, option và biến thể đầy đủ (store Shopify): để đăng lại qua template.
+  priceMax       Float?        @map("price_max")
+  compareAt      Float?        @map("compare_at")
+  productType    String?       @map("product_type")
+  vendor         String?
+  options        Json?
+  variants       Json?
+  variantCount   Int?          @map("variant_count")
   /// Đánh giá của sản phẩm (lấy khi mở chi tiết): tổng và 30 ngày gần nhất.
   reviewCount    Int?          @map("review_count")
   reviews30d     Int?          @map("reviews_30d")
@@ -529,7 +540,8 @@ model ListIdeaProduct {
 /// List Ideas: một lần cào đã xác nhận (theo từ khoá, shop hoặc một sản phẩm). Cào lại cùng nguồn thì cập nhật bản này.
 model ListIdeaCrawl {
   id          String              @id @default(uuid())
-  /// search | shop | listing
+  source      String              @default("market")
+  /// search | shop | collection | listing
   kind        String
   /// Từ khoá, tên shop hoặc mã sản phẩm (như người dùng thấy).
   query       String

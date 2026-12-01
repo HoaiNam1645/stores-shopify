@@ -7,7 +7,7 @@ import { api, ApiError } from "@/lib/api";
 import { ageText, money, type ListIdeaDetail } from "@/lib/list-ideas";
 import { ShopCard } from "../list-ideas-browser";
 
-function Gallery({ images, title }: { images: string[]; title: string }) {
+export function Gallery({ images, title }: { images: string[]; title: string }) {
   const [i, setI] = useState(0);
   if (!images.length) return <div className="idea-gallery-main empty">Không có ảnh</div>;
   const go = (d: number) => setI((x) => (x + d + images.length) % images.length);

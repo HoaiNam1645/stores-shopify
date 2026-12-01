@@ -612,3 +612,4 @@ a.tab { text-decoration: none; }
 .li-crawl-thumbs img { width: 36px; height: 36px; object-fit: cover; display: block; }
 .li-crawl-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .li-crawl-query { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.li-domain { overflow-wrap: anywhere; font-weight: 500; }

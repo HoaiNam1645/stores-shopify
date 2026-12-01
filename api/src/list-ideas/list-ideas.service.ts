@@ -6,6 +6,7 @@ import { parseOrThrow } from '../common/zod.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ListIdeasClient, type RawListing } from './list-ideas.client.js';
 import { ageDays, favPerDay, parseLookup, recentCount, toItem, toShop, type IdeaItem, type IdeaShop, type LookupInput } from './list-ideas.js';
+import { importKey, importSchema, shopifyShopId, toRow } from './shopify-import.js';
 
 export const PAGE_SIZE = 48;
 /** Số sản phẩm tối đa mỗi lần cào. */
@@ -51,6 +52,11 @@ function view(i: IdeaItem & { reviewCount?: number | null; reviews30d?: number |
     favPerDay: favPerDay(i.favorites, i.listedAt),
     reviewCount: i.reviewCount ?? null,
     reviews30d: i.reviews30d ?? null,
+    source: 'market' as string,
+    priceMax: null as number | null,
+    compareAt: null as number | null,
+    variantCount: null as number | null,
+    productType: null as string | null,
   };
 }
 
@@ -60,7 +66,7 @@ function shopView(s: IdeaShop) {
 
 /** Bản đã lưu → cùng dạng với kết quả tra cứu. */
 function rowView(p: ListIdeaProduct & { shop: ShopRow | null }) {
-  return view({
+  const base = view({
     listingId: p.listingId,
     shopId: p.shopId,
     shopName: p.shop?.name ?? null,
@@ -79,6 +85,7 @@ function rowView(p: ListIdeaProduct & { shop: ShopRow | null }) {
     reviewCount: p.reviewCount,
     reviews30d: p.reviews30d,
   });
+  return { ...base, source: p.source, priceMax: p.priceMax, compareAt: p.compareAt, variantCount: p.variantCount, productType: p.productType };
 }
 
 /** Mỗi nguồn (từ khoá, shop, sản phẩm) một bản cào: cào lại thì cập nhật bản đó. */
@@ -254,7 +261,53 @@ export class ListIdeasService {
   private async crawlSummary(id: string) {
     const c = await this.prisma.listIdeaCrawl.findUniqueOrThrow({ where: { id }, include: { createdBy: { select: { id: true, name: true } } } });
     const shop = c.shopId ? await this.prisma.listIdeaShop.findUnique({ where: { shopId: c.shopId } }) : null;
-    return { id: c.id, kind: c.kind, query: c.query, total: c.total, count: c.count, withReviews: c.withReviews, crawledAt: c.crawledAt, createdBy: c.createdBy, shop: shop && shopView({ ...shop, title: shop.title, url: shop.url, iconUrl: shop.iconUrl, currency: shop.currency }) };
+    return { id: c.id, source: c.source, kind: c.kind, query: c.query, total: c.total, count: c.count, withReviews: c.withReviews, crawledAt: c.crawledAt, createdBy: c.createdBy, shop: shop && shopView({ ...shop, title: shop.title, url: shop.url, iconUrl: shop.iconUrl, currency: shop.currency }) };
+  }
+
+  /**
+   * Lưu dữ liệu store Shopify do trình duyệt người dùng đã đọc (store chặn IP máy chủ, nên không đọc từ server).
+   * Mỗi nguồn (store / collection / sản phẩm) một bản cào; cào lại thì thay danh sách.
+   */
+  async importShopify(body: unknown, actor: AuthUser) {
+    const b = parseOrThrow(importSchema, body);
+    if (b.kind === 'collection' && !b.collection) throw new BadRequestException(['Thiếu collection']);
+    const shopId = shopifyShopId(b.domain);
+    const shopData = { source: 'shopify', name: b.shop.name, title: null, url: `https://${b.domain}`, iconUrl: null, currency: b.shop.currency, activeCount: b.shop.productCount, syncedAt: new Date() };
+    await this.prisma.listIdeaShop.upsert({ where: { shopId }, create: { shopId, ...shopData }, update: shopData });
+    const rows = b.items.map((i) => toRow(i, b));
+    for (const r of rows) {
+      const { listingId, ...data } = r;
+      await this.prisma.listIdeaProduct.upsert({ where: { listingId }, create: { listingId, ...data, syncedAt: new Date() }, update: { ...data, syncedAt: new Date() } });
+    }
+    const ids = [...new Set(rows.map((r) => r.listingId))];
+    const key = importKey({ ...b, handle: b.items[0]!.handle });
+    const query = b.kind === 'shop' ? b.shop.name : b.kind === 'collection' ? `${b.shop.name} / ${b.collectionTitle || b.collection}` : b.items[0]!.title;
+    const now = new Date();
+    const crawl = await this.prisma.$transaction(async (tx) => {
+      const data = { source: 'shopify', kind: b.kind, query: query.slice(0, 500), shopId, total: b.kind === 'listing' ? 1 : b.total, withReviews: false, createdById: actor.id, crawledAt: now };
+      const c = await tx.listIdeaCrawl.upsert({ where: { key }, create: { key, ...data }, update: data });
+      let start = 0;
+      if (b.append) {
+        const have = await tx.listIdeaCrawlItem.findMany({ where: { crawlId: c.id }, select: { listingId: true } });
+        const seen = new Set(have.map((h) => h.listingId));
+        if (have.length + ids.filter((id) => !seen.has(id)).length > 500) throw new BadRequestException(['Tối đa 500 sản phẩm mỗi lần cào']);
+        start = have.length;
+        ids.splice(0, ids.length, ...ids.filter((id) => !seen.has(id)));
+      } else {
+        await tx.listIdeaCrawlItem.deleteMany({ where: { crawlId: c.id } });
+      }
+      await tx.listIdeaCrawlItem.createMany({ data: ids.map((listingId, i) => ({ crawlId: c.id, listingId, position: start + i })) });
+      const count = await tx.listIdeaCrawlItem.count({ where: { crawlId: c.id } });
+      return tx.listIdeaCrawl.update({ where: { id: c.id }, data: { count } });
+    });
+    return { crawl: await this.crawlSummary(crawl.id) };
+  }
+
+  /** Bản cào trước của một nguồn Shopify (để báo "đã cào" khi xem trước). */
+  async savedShopify(q: { kind?: string; domain?: string; collection?: string; handle?: string }) {
+    if (!q.domain || !['shop', 'collection', 'listing'].includes(q.kind ?? '')) return { saved: null };
+    const key = importKey({ kind: q.kind as 'shop', domain: q.domain.toLowerCase(), collection: q.collection, handle: q.handle });
+    return { saved: await this.savedSummary(key) };
   }
 
   /** Các lần cào (cả team dùng chung), mới nhất trước. */
@@ -264,7 +317,7 @@ export class ListIdeasService {
       take: 200,
       include: { createdBy: { select: { id: true, name: true } }, items: { orderBy: { position: 'asc' }, take: 4, select: { product: { select: { image: true } } } } },
     });
-    return rows.map((c) => ({ id: c.id, kind: c.kind, query: c.query, total: c.total, count: c.count, withReviews: c.withReviews, crawledAt: c.crawledAt, createdBy: c.createdBy, thumbs: c.items.map((i) => i.product.image).filter(Boolean) }));
+    return rows.map((c) => ({ id: c.id, source: c.source, kind: c.kind, query: c.query, total: c.total, count: c.count, withReviews: c.withReviews, crawledAt: c.crawledAt, createdBy: c.createdBy, thumbs: c.items.map((i) => i.product.image).filter(Boolean) }));
   }
 
   /** Sản phẩm đã cào của một lần cào, từ dữ liệu đã lưu (không gọi nguồn). */

@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, ApiError } from "@/lib/api";
-import { ageText, money, type CrawlSummary, type ListIdeaItem, type ListIdeaShop, type ListLookup, type ListSort } from "@/lib/list-ideas";
+import { ageText, detailHref, money, SOURCE_LABEL, type CrawlSummary, type ListIdeaItem, type ListIdeaShop, type ListLookup, type ListSort } from "@/lib/list-ideas";
+import { StoreLookup } from "./store-lookup";
 import { SavedCrawls } from "./saved-crawls";
 
 /** Sắp xếp: hỏi nguồn theo liên quan/mới/giá; "đang lên" và "yêu thích" sắp lại các sản phẩm đã tải. */
@@ -39,14 +40,27 @@ export function ShopCard({ shop, showAll }: { shop: ListIdeaShop; showAll?: bool
           {shop.title && <p className="small muted li-shop-title">{shop.title}</p>}
         </div>
       </div>
+      {shop.source === "shopify" ? (
+        <dl className="li-kpis">
+          <div><dt>Sàn</dt><dd>Shopify</dd></div>
+          <div><dt>Sản phẩm đang bán</dt><dd>{shop.activeCount ? shop.activeCount.toLocaleString("vi-VN") : "—"}</dd></div>
+          <div><dt>Tiền tệ</dt><dd>{shop.currency ?? "—"}</dd></div>
+          <div><dt>Tên miền</dt><dd className="li-domain">{shop.url ? new URL(shop.url).hostname : "—"}</dd></div>
+        </dl>
+      ) : (
       <dl className="li-kpis">
         <div><dt>Đã bán (cả shop)</dt><dd>{shop.soldCount.toLocaleString("vi-VN")}</dd></div>
         <div><dt>Đánh giá</dt><dd>{shop.reviewCount.toLocaleString("vi-VN")}{shop.reviewAverage ? ` · ${shop.reviewAverage.toFixed(1)}★` : ""}</dd></div>
         <div><dt>Đang bán</dt><dd>{shop.activeCount.toLocaleString("vi-VN")} sản phẩm</dd></div>
         <div><dt>Mở shop</dt><dd>{ageText(shop.ageDays)}</dd></div>
       </dl>
+      )}
       <div className="row" style={{ gap: 8 }}>
-        {showAll && <Link className="btn btn-sm" href={`/list-ideas?q=${encodeURIComponent(`/shop/${shop.name}`)}`}>Xem mọi sản phẩm của shop</Link>}
+        {showAll && (
+          <Link className="btn btn-sm" href={shop.source === "shopify" && shop.url ? `/list-ideas?tab=lookup&src=shopify&q=${encodeURIComponent(shop.url)}` : `/list-ideas?q=${encodeURIComponent(`/shop/${shop.name}`)}`}>
+            Xem mọi sản phẩm của shop
+          </Link>
+        )}
         {shop.url && <a className="btn btn-sm" href={shop.url} target="_blank" rel="noreferrer noopener">Mở trang gốc ↗</a>}
       </div>
     </section>
@@ -56,7 +70,7 @@ export function ShopCard({ shop, showAll }: { shop: ListIdeaShop; showAll?: bool
 export function IdeaCard({ p }: { p: ListIdeaItem }) {
   return (
     <li className="idea-cell">
-      <Link href={`/list-ideas/${p.listingId}`} className="idea-card" target="_blank" rel="noopener">
+      <Link href={detailHref(p)} className="idea-card" target="_blank" rel="noopener">
         <div className="idea-media">
           <Thumb src={p.image} alt={p.title} />
           {p.favPerDay !== null && p.favPerDay >= 0.5 && <span className="idea-badge">+{p.favPerDay >= 10 ? Math.round(p.favPerDay) : p.favPerDay.toFixed(1)} ♥/ngày</span>}
@@ -64,9 +78,17 @@ export function IdeaCard({ p }: { p: ListIdeaItem }) {
         <div className="idea-body">
           <span className="idea-title" title={p.title}>{p.title}</span>
           <span className="xs muted idea-store">{p.shopName ?? "—"}</span>
-          <span className="idea-price">{money(p.price, p.currency)}</span>
+          <span className="idea-price">
+            {money(p.price, p.currency)}
+            {p.priceMax && p.priceMax > p.price ? ` – ${money(p.priceMax, p.currency)}` : ""}
+            {p.compareAt ? <s className="small muted" style={{ fontWeight: 400, marginLeft: 6 }}>{money(p.compareAt, p.currency)}</s> : null}
+          </span>
           <span className="idea-sales">
-            <span><b>{p.favorites.toLocaleString("vi-VN")}</b> yêu thích{p.reviews30d !== null ? <> · <b>{p.reviews30d}</b> đánh giá 30 ngày</> : null}</span>
+            {p.source === "shopify" ? (
+              <span><b>{p.variantCount ?? 1}</b> biến thể{p.productType ? ` · ${p.productType}` : ""}</span>
+            ) : (
+              <span><b>{p.favorites.toLocaleString("vi-VN")}</b> yêu thích{p.reviews30d !== null ? <> · <b>{p.reviews30d}</b> đánh giá 30 ngày</> : null}</span>
+            )}
             <span className="muted">Đăng {ageText(p.ageDays)} trước{p.personalizable ? " · cá nhân hoá" : ""}</span>
           </span>
         </div>
@@ -144,7 +166,25 @@ function CrawlBar({ res, q, sort, onDone }: { res: ListLookup; q: string; sort: 
   );
 }
 
+/** Chọn sàn: đổi sàn thì xoá ô tra cứu cũ. */
+export function SourceSelect({ value }: { value: string }) {
+  const router = useRouter();
+  return (
+    <>
+      <label htmlFor="li-src" className="sr-only">Sàn</label>
+      <select id="li-src" className="input" style={{ width: "auto" }} value={value} onChange={(e) => router.push(`/list-ideas?tab=lookup${e.target.value === "market" ? "" : `&src=${e.target.value}`}`)}>
+        {Object.entries(SOURCE_LABEL).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+      </select>
+    </>
+  );
+}
+
 function Lookup() {
+  const params = useSearchParams();
+  return params.get("src") === "shopify" ? <StoreLookup /> : <MarketLookup />;
+}
+
+function MarketLookup() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -217,6 +257,7 @@ function Lookup() {
   return (
     <>
       <form className="row li-search" onSubmit={submit} role="search">
+        <SourceSelect value="market" />
         <label htmlFor="li-q" className="sr-only">Từ khoá, link sản phẩm hoặc link shop</label>
         <input
           id="li-q"
@@ -273,7 +314,7 @@ function Lookup() {
 export function ListIdeasBrowser() {
   const params = useSearchParams();
   // Mặc định mở Đã cào; có ô tra cứu (q) hoặc tab=lookup thì mở Tra cứu.
-  const tab = params.get("tab") === "lookup" || (params.get("q") && params.get("tab") !== "saved") ? "lookup" : "saved";
+  const tab = params.get("tab") === "lookup" || ((params.get("q") || params.get("src")) && params.get("tab") !== "saved") ? "lookup" : "saved";
   return (
     <>
       <div className="page-head">
