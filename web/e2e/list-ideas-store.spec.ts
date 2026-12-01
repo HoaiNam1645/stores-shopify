@@ -52,7 +52,7 @@ test("chọn sàn Shopify: xem store, tải thêm, cào, xem Đã cào, chi ti�
   await fakeStore(page);
   await page.goto("/list-ideas?tab=lookup");
   await hideDevOverlay(page);
-  await page.getByLabel("Sàn").selectOption("shopify");
+  await page.getByLabel("Sàn", { exact: true }).selectOption("shopify");
   await expect(page).toHaveURL(/src=shopify/);
   await page.getByLabel("Link store, collection hoặc sản phẩm Shopify").fill(`https://${DOMAIN}/`);
   await page.getByRole("button", { name: "Tìm" }).click();
@@ -90,15 +90,12 @@ test("chọn sàn Shopify: xem store, tải thêm, cào, xem Đã cào, chi ti�
   await expect(page.locator(".li-desc")).toHaveText("Great mug");
   expect(await page.evaluate(() => (window as unknown as { __x?: number }).__x)).toBeUndefined();
 
-  // Danh sách: lọc theo sàn, tìm theo tên miền
-  await page.goto("/list-ideas?tab=saved&source=shopify");
-  await expect(page.getByLabel("Sàn")).toHaveValue("shopify");
-  const crawl = page.locator(".li-crawl-card", { hasText: "E2E Gifts" });
-  await expect(crawl).toContainText(DOMAIN);
-  await expect(page.locator(".li-crawl-card .li-src").first()).toHaveText("Shopify");
-  await page.getByLabel("Tìm lần cào").fill("e2e-gifts");
-  await expect(page.locator(".li-crawl-card")).toHaveCount(1);
-  await page.getByLabel("Sàn").selectOption("market");
+  // Trang chính: tab Shopify có lần cào kèm tên miền; tab Marketplace không có
+  await page.goto("/list-ideas?source=shopify");
+  const tabs = page.getByRole("tablist", { name: "Sàn đã cào" });
+  await expect(tabs.getByRole("tab", { name: /Shopify/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".li-crawl-card", { hasText: "E2E Gifts" })).toContainText(DOMAIN);
+  await tabs.getByRole("tab", { name: /Marketplace/ }).click();
   await expect(page.locator(".li-crawl-card", { hasText: "E2E Gifts" })).toHaveCount(0);
 
   // Tra cứu lại store: báo đã cào; rồi xoá lần cào
@@ -107,7 +104,7 @@ test("chọn sàn Shopify: xem store, tải thêm, cào, xem Đã cào, chi ti�
   await page.getByRole("link", { name: "Xem bản đã cào" }).click();
   await page.getByRole("button", { name: "Xoá" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Xoá" }).click();
-  await expect(page).toHaveURL(/tab=saved$/);
+  await expect(page).toHaveURL(/source=shopify$/);
 });
 
 test("store chặn hoặc link sai: báo lỗi rõ", async ({ page }) => {

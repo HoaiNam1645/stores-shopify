@@ -50,9 +50,22 @@ test("link sản phẩm: thẻ shop; xem mọi sản phẩm của shop; trang ch
   await expect(page.getByRole("link", { name: "Mở trang gốc ↗" }).first()).toHaveAttribute("target", "_blank");
 });
 
-test("mặc định mở tab Đã cào", async ({ page }) => {
+test("trang chính: tab theo sàn, nút Tra cứu mở popup, Esc đóng", async ({ page }) => {
   await page.goto("/list-ideas");
-  await expect(page.getByRole("link", { name: "Đã cào" })).toHaveAttribute("aria-current", "page");
+  await hideDevOverlay(page);
+  const tabs = page.getByRole("tablist", { name: "Sàn đã cào" });
+  await expect(tabs.getByRole("tab", { name: /Marketplace/ })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await tabs.getByRole("tab", { name: /Shopify/ }).click();
+  await expect(page).toHaveURL(/source=shopify/);
+  await expect(tabs.getByRole("tab", { name: /Shopify/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("link", { name: "Tra cứu" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tra cứu" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel("Sàn")).toHaveValue("shopify");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/source=shopify/);
 });
 
 test("chỉ xem cho tới khi xác nhận cào; cào xong xem ở tab Đã cào; xoá", async ({ page }) => {
@@ -67,6 +80,7 @@ test("chỉ xem cho tới khi xác nhận cào; cào xong xem ở tab Đã cào;
   await page.getByRole("link", { name: "Xem trong Đã cào" }).click();
   await expect(page).toHaveURL(/tab=saved&crawl=/);
   await expect(page.locator(".li-crawl-title")).toContainText(id);
+  await expect(page.getByRole("dialog", { name: "Tra cứu" })).toHaveCount(0);
   await expect(page.locator(".idea-card")).toHaveCount(1);
 
   // Tra cứu lại cùng sản phẩm: báo đã cào
@@ -74,11 +88,11 @@ test("chỉ xem cho tới khi xác nhận cào; cào xong xem ở tab Đã cào;
   await expect(page.getByRole("region", { name: "Cào dữ liệu" })).toContainText("Đã cào 1 sản phẩm", { timeout: 60_000 });
 
   // Danh sách lần cào, mở và xoá
-  await page.goto("/list-ideas?tab=saved");
+  await page.goto("/list-ideas");
   await page.locator(".li-crawl-card", { hasText: id }).click();
   await page.getByRole("button", { name: "Xoá" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Xoá" }).click();
-  await expect(page).toHaveURL(/tab=saved$/);
+  await expect(page).toHaveURL(/\/list-ideas$/);
   await expect(page.locator(".li-crawl-card", { hasText: id })).toHaveCount(0);
 });
 

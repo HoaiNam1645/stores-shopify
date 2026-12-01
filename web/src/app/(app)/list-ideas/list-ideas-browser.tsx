@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "@/lib/api";
 import { ageText, detailHref, money, SOURCE_LABEL, type CrawlSummary, type ListIdeaItem, type ListIdeaShop, type ListLookup, type ListSort } from "@/lib/list-ideas";
 import { StoreLookup } from "./store-lookup";
@@ -311,23 +311,61 @@ function MarketLookup() {
   );
 }
 
+/** Popup tra cứu (chọn sàn, tìm, xem trước, xác nhận cào). Esc hoặc bấm nền để đóng. */
+function LookupDialog({ open, onClose, children }: { open: boolean; onClose: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    if (open && !el.open) el.showModal();
+    if (!open && el.open) el.close();
+  }, [open]);
+  return (
+    <dialog
+      ref={ref}
+      className="modal li-lookup-modal"
+      aria-labelledby="li-lookup-title"
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      {open && (
+        <>
+          <div className="li-lookup-head">
+            <h2 id="li-lookup-title">Tra cứu</h2>
+            <button type="button" className="btn btn-sm" onClick={onClose}>Đóng</button>
+          </div>
+          <div className="li-lookup-body">{children}</div>
+        </>
+      )}
+    </dialog>
+  );
+}
+
 export function ListIdeasBrowser() {
+  const router = useRouter();
   const params = useSearchParams();
-  // Mặc định mở Đã cào; có ô tra cứu (q) hoặc tab=lookup thì mở Tra cứu.
-  const tab = params.get("tab") === "lookup" || ((params.get("q") || params.get("src")) && params.get("tab") !== "saved") ? "lookup" : "saved";
+  // Popup tra cứu mở khi có tab=lookup, hoặc có ô tra cứu (q/src) mà không phải đang xem một lần cào.
+  const lookup = params.get("tab") === "lookup" || ((params.get("q") || params.get("src")) && params.get("tab") !== "saved");
+  const src = params.get("src");
+  const close = () => router.push(`/list-ideas${src && src !== "market" ? `?source=${src}` : ""}`);
   return (
     <>
       <div className="page-head">
         <div>
           <h1>List Ideas</h1>
-          <p className="sub">Tìm ý tưởng sản phẩm theo từ khoá, link sản phẩm hoặc link shop. Xem trước, xác nhận cào để lưu, rồi xem lại ở tab Đã cào.</p>
+          <p className="sub">Sản phẩm tham khảo đã cào, theo từng sàn. Bấm Tra cứu để tìm và cào thêm.</p>
         </div>
+        <Link href={`/list-ideas?tab=lookup${params.get("source") && params.get("source") !== "market" ? `&src=${params.get("source")}` : ""}`} className="btn btn-primary">
+          Tra cứu
+        </Link>
       </div>
-      <nav className="tabs" aria-label="List Ideas">
-        <Link href="/list-ideas" className="tab" aria-current={tab === "saved" ? "page" : undefined}>Đã cào</Link>
-        <Link href="/list-ideas?tab=lookup" className="tab" aria-current={tab === "lookup" ? "page" : undefined}>Tra cứu</Link>
-      </nav>
-      {tab === "saved" ? <SavedCrawls /> : <Lookup />}
+      <SavedCrawls />
+      <LookupDialog open={!!lookup} onClose={close}>
+        <Lookup />
+      </LookupDialog>
     </>
   );
 }

@@ -83,7 +83,7 @@ function CrawlView({ id }: { id: string }) {
     setDeleting(true);
     try {
       await api(`/list-ideas/crawls/${id}`, { method: "DELETE" });
-      router.push("/list-ideas?tab=saved");
+      router.push(`/list-ideas${data?.crawl.source && data.crawl.source !== "market" ? `?source=${data.crawl.source}` : ""}`);
     } catch (err) {
       setError(errText(err, "Không xoá được"));
       setDeleting(false);
@@ -100,7 +100,7 @@ function CrawlView({ id }: { id: string }) {
     <>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <div style={{ minWidth: 0 }}>
-          <Link href="/list-ideas?tab=saved" className="small">← Các lần cào</Link>
+          <Link href={`/list-ideas${c.source && c.source !== "market" ? `?source=${c.source}` : ""}`} className="small">← {SOURCE_LABEL[c.source ?? "market"]}</Link>
           <h2 className="li-crawl-title">
             <span className={`li-src li-src-${c.source ?? "market"}`}>{SOURCE_LABEL[c.source ?? "market"]}</span>
             <span className="chip chip-neutral">{KIND_LABEL[c.kind]}</span> {c.query}
@@ -142,7 +142,6 @@ function CrawlView({ id }: { id: string }) {
   );
 }
 
-type ListSortKey = "recent" | "count" | "name";
 type CrawlRow = CrawlSummary & { shopName?: string | null; shopUrl?: string | null };
 
 const host = (u: string | null | undefined) => {
@@ -153,16 +152,14 @@ const host = (u: string | null | undefined) => {
   }
 };
 
-/** Danh sách các lần cào của mọi sàn: lọc theo sàn, loại, tên; sắp xếp. */
+/** Các lần cào, mỗi sàn một tab. */
 function CrawlList() {
   const router = useRouter();
   const params = useSearchParams();
   const [rows, setRows] = useState<CrawlRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const source = params.get("source") ?? "";
-  const kind = params.get("kind") ?? "";
-  const [q, setQ] = useState("");
-  const [sort, setSort] = useState<ListSortKey>("recent");
+  const sources = Object.keys(SOURCE_LABEL);
+  const source = sources.includes(params.get("source") ?? "") ? params.get("source")! : "market";
 
   useEffect(() => {
     api<{ crawls: CrawlRow[] }>("/list-ideas/crawls")
@@ -170,86 +167,41 @@ function CrawlList() {
       .catch((err) => setError(errText(err, "Không tải được danh sách")));
   }, []);
 
-  function setFilter(next: { source?: string; kind?: string }) {
-    const p = new URLSearchParams({ tab: "saved" });
-    const s = next.source ?? source;
-    const k = next.kind ?? kind;
-    if (s) p.set("source", s);
-    if (k) p.set("kind", k);
-    router.replace(`/list-ideas?${p}`);
-  }
-
-  const shown = useMemo(() => {
-    const f = fold(q.trim());
-    const list = (rows ?? []).filter(
-      (r) => (!source || (r.source ?? "market") === source) && (!kind || r.kind === kind) && (!f || fold(`${r.query} ${r.shopName ?? ""} ${host(r.shopUrl) ?? ""}`).includes(f)),
-    );
-    if (sort === "count") list.sort((a, b) => b.count - a.count);
-    if (sort === "name") list.sort((a, b) => a.query.localeCompare(b.query));
-    return list;
-  }, [rows, source, kind, q, sort]);
-
-  if (error) return <div role="alert" className="alert alert-danger">{error}</div>;
-  if (!rows) return <p className="muted" role="status">Đang tải…</p>;
-  if (!rows.length) {
-    return (
-      <div className="card empty">
-        <div className="title">Chưa cào gì</div>
-        <p className="muted">Ở tab Tra cứu, chọn sàn, tìm từ khoá hoặc dán link rồi bấm “Xác nhận cào” để lưu sản phẩm vào đây.</p>
-        <Link href="/list-ideas?tab=lookup" className="btn btn-primary">Mở Tra cứu</Link>
-      </div>
-    );
-  }
-
-  const sources = Object.keys(SOURCE_LABEL);
-  const bySource = (s: string) => rows.filter((r) => (r.source ?? "market") === s);
-  const inSource = rows.filter((r) => !source || (r.source ?? "market") === source);
-  const kinds = (["search", "shop", "collection", "listing"] as const).filter((k) => inSource.some((r) => r.kind === k));
+  const of = (s: string) => (rows ?? []).filter((r) => (r.source ?? "market") === s);
+  const shown = of(source);
 
   return (
     <>
-      <dl className="li-overview" aria-label="Tổng quan">
-        {sources.map((s) => {
-          const list = bySource(s);
-          return (
-            <div key={s} className={`li-ov li-src-${s}`}>
-              <dt>{SOURCE_LABEL[s]}</dt>
-              <dd>
-                <strong>{list.length}</strong> lần cào · <strong>{list.reduce((n, r) => n + r.count, 0).toLocaleString("vi-VN")}</strong> sản phẩm
-              </dd>
-            </div>
-          );
-        })}
-      </dl>
-
-      <div className="row li-saved-filters">
-        <label htmlFor="li-fsrc" className="sr-only">Sàn</label>
-        <select id="li-fsrc" className="input" style={{ width: "auto" }} value={source} onChange={(e) => setFilter({ source: e.target.value, kind: "" })}>
-          <option value="">Mọi sàn ({rows.length})</option>
-          {sources.map((s) => <option key={s} value={s}>{SOURCE_LABEL[s]} ({bySource(s).length})</option>)}
-        </select>
-        <label htmlFor="li-kind" className="sr-only">Loại</label>
-        <select id="li-kind" className="input" style={{ width: "auto" }} value={kind} onChange={(e) => setFilter({ kind: e.target.value })}>
-          <option value="">Mọi loại ({inSource.length})</option>
-          {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]} ({inSource.filter((r) => r.kind === k).length})</option>)}
-        </select>
-        <label htmlFor="li-fq" className="sr-only">Tìm lần cào</label>
-        <input id="li-fq" type="search" className="input" placeholder="Tìm theo từ khoá, tên shop, tên miền" value={q} onChange={(e) => setQ(e.target.value)} style={{ flex: "1 1 220px", maxWidth: 320 }} />
-        <label htmlFor="li-fsort" className="sr-only">Sắp xếp</label>
-        <select id="li-fsort" className="input" style={{ width: "auto" }} value={sort} onChange={(e) => setSort(e.target.value as ListSortKey)}>
-          <option value="recent">Cào gần đây</option>
-          <option value="count">Nhiều sản phẩm nhất</option>
-          <option value="name">Theo tên</option>
-        </select>
+      <div className="tabs" role="tablist" aria-label="Sàn đã cào">
+        {sources.map((s) => (
+          <button
+            key={s}
+            type="button"
+            role="tab"
+            className="tab"
+            aria-selected={s === source}
+            onClick={() => router.replace(`/list-ideas${s === "market" ? "" : `?source=${s}`}`)}
+          >
+            {SOURCE_LABEL[s]}
+            {rows && <span className="tab-count">{of(s).length}</span>}
+          </button>
+        ))}
       </div>
 
-      {shown.length === 0 ? (
-        <div className="card empty"><div className="title">Không có lần cào nào khớp bộ lọc</div></div>
+      {error ? (
+        <div role="alert" className="alert alert-danger">{error}</div>
+      ) : !rows ? (
+        <p className="muted" role="status">Đang tải…</p>
+      ) : shown.length === 0 ? (
+        <div className="card empty">
+          <div className="title">Chưa cào gì trên {SOURCE_LABEL[source]}</div>
+          <p className="muted">Bấm “Tra cứu”, tìm hoặc dán link rồi “Xác nhận cào” để lưu sản phẩm vào đây.</p>
+          <Link href={`/list-ideas?tab=lookup${source === "market" ? "" : `&src=${source}`}`} className="btn btn-primary">Tra cứu</Link>
+        </div>
       ) : (
-        <ul className="li-crawls" aria-label="Các lần cào">
+        <ul className="li-crawls" aria-label={`Các lần cào ${SOURCE_LABEL[source]}`}>
           {shown.map((c) => {
-            const src = c.source ?? "market";
-            const domain = src === "shopify" ? host(c.shopUrl) : null;
+            const domain = source === "shopify" ? host(c.shopUrl) : null;
             return (
               <li key={c.id}>
                 <Link href={`/list-ideas?tab=saved&crawl=${c.id}`} className="li-crawl-card">
@@ -258,11 +210,10 @@ function CrawlList() {
                     {(c.thumbs ?? []).slice(0, 4).map((t) => <img key={t} src={t} alt="" loading="lazy" referrerPolicy="no-referrer" />)}
                   </span>
                   <span className="li-crawl-info">
-                    <span className="row" style={{ gap: 6 }}>
-                      <span className={`li-src li-src-${src}`}>{SOURCE_LABEL[src] ?? src}</span>
+                    <span className="row" style={{ gap: 6, flexWrap: "nowrap", minWidth: 0 }}>
                       <span className="chip chip-neutral">{KIND_LABEL[c.kind]}</span>
+                      <strong className="li-crawl-query" title={c.query}>{c.query}</strong>
                     </span>
-                    <strong className="li-crawl-query" title={c.query}>{c.query}</strong>
                     {domain && <span className="xs muted li-crawl-query">{domain}</span>}
                     <span className="small">
                       {c.count.toLocaleString("vi-VN")} sản phẩm{c.kind !== "listing" && c.total > c.count ? ` / ${c.total.toLocaleString("vi-VN")}` : ""}
