@@ -32,6 +32,9 @@ export interface ListIdeaItem {
   ageDays: number | null;
   /** Lượt yêu thích mỗi ngày kể từ lúc đăng. */
   favPerDay: number | null;
+  /** Có khi đã cào kèm đánh giá. */
+  reviewCount: number | null;
+  reviews30d: number | null;
 }
 
 export interface ListLookup {
@@ -41,6 +44,30 @@ export interface ListLookup {
   items: ListIdeaItem[];
   total: number;
   nextOffset: number | null;
+  /** Lần cào trước của cùng nguồn (nếu có). */
+  saved: { id: string; count: number; crawledAt: string } | null;
+}
+
+export type CrawlKind = "search" | "shop" | "listing";
+
+export interface CrawlSummary {
+  id: string;
+  kind: CrawlKind;
+  query: string;
+  total: number;
+  count: number;
+  withReviews: boolean;
+  crawledAt: string;
+  createdBy: { id: string; name: string } | null;
+  thumbs?: string[];
+  shop?: ListIdeaShop | null;
+}
+
+export const KIND_LABEL: Record<CrawlKind, string> = { search: "Từ khoá", shop: "Shop", listing: "Sản phẩm" };
+
+/** Ô tra cứu để cào lại đúng nguồn của một lần cào. */
+export function crawlQuery(c: Pick<CrawlSummary, "kind" | "query">): string {
+  return c.kind === "shop" ? `/shop/${c.query}` : c.kind === "listing" ? `/listing/${c.query}` : c.query;
 }
 
 export interface ListIdeaDetail extends ListIdeaItem {

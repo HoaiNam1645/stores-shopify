@@ -43,6 +43,7 @@ model User {
   bannedKeywords     BannedKeyword[]
   listings           Listing[]
   listingBatches     ListingBatch[]
+  listIdeaCrawls     ListIdeaCrawl[]
   uploads            Upload[]
 
   @@map("users")
@@ -519,7 +520,46 @@ model ListIdeaProduct {
   reviews30d     Int?          @map("reviews_30d")
   detailSyncedAt DateTime?     @map("detail_synced_at")
   syncedAt       DateTime      @default(now()) @map("synced_at")
+  crawlItems     ListIdeaCrawlItem[]
 
   @@index([shopId])
   @@map("list_idea_products")
+}
+
+/// List Ideas: một lần cào đã xác nhận (theo từ khoá, shop hoặc một sản phẩm). Cào lại cùng nguồn thì cập nhật bản này.
+model ListIdeaCrawl {
+  id          String              @id @default(uuid())
+  /// search | shop | listing
+  kind        String
+  /// Từ khoá, tên shop hoặc mã sản phẩm (như người dùng thấy).
+  query       String
+  /// kind + query chuẩn hoá: mỗi nguồn một bản.
+  key         String              @unique
+  shopId      String?             @map("shop_id")
+  /// Tổng số sản phẩm nguồn báo cho truy vấn này lúc cào.
+  total       Int                 @default(0)
+  /// Số sản phẩm đã lưu.
+  count       Int                 @default(0)
+  withReviews Boolean             @default(false) @map("with_reviews")
+  createdById String?             @map("created_by_id")
+  createdBy   User?               @relation(fields: [createdById], references: [id], onDelete: SetNull)
+  createdAt   DateTime            @default(now()) @map("created_at")
+  crawledAt   DateTime            @default(now()) @map("crawled_at")
+  items       ListIdeaCrawlItem[]
+
+  @@index([crawledAt])
+  @@map("list_idea_crawls")
+}
+
+model ListIdeaCrawlItem {
+  crawlId   String          @map("crawl_id")
+  crawl     ListIdeaCrawl   @relation(fields: [crawlId], references: [id], onDelete: Cascade)
+  listingId String          @map("listing_id")
+  product   ListIdeaProduct @relation(fields: [listingId], references: [listingId], onDelete: Cascade)
+  /// Thứ tự trong kết quả nguồn lúc cào.
+  position  Int
+
+  @@id([crawlId, listingId])
+  @@index([listingId])
+  @@map("list_idea_crawl_items")
 }

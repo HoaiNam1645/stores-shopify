@@ -1,22 +1,39 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import type { ListIdeaProduct, ListIdeaShop as ShopRow } from '@prisma/client';
 import { z } from 'zod';
+import type { AuthUser } from '../auth/auth.types.js';
 import { parseOrThrow } from '../common/zod.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ListIdeasClient, type RawListing, type SearchSort } from './list-ideas.client.js';
-import { ageDays, favPerDay, parseLookup, recentCount, toItem, toShop, type IdeaItem, type IdeaShop } from './list-ideas.js';
+import { ListIdeasClient, type RawListing } from './list-ideas.client.js';
+import { ageDays, favPerDay, parseLookup, recentCount, toItem, toShop, type IdeaItem, type IdeaShop, type LookupInput } from './list-ideas.js';
 
 export const PAGE_SIZE = 48;
+/** Số sản phẩm tối đa mỗi lần cào. */
+export const MAX_CRAWL = 500;
+/** Lấy đánh giá song song khi cào (mỗi sản phẩm một lần gọi). */
+const REVIEW_CONCURRENCY = 8;
+
+const sortSchema = z.enum(['relevance', 'newest', 'price_asc', 'price_desc']);
 
 const lookupSchema = z.object({
   q: z.string().trim().min(1, 'Nhập từ khoá, link sản phẩm hoặc link shop').max(500),
   offset: z.number().int().min(0).max(10_000).default(0),
-  sort: z.enum(['relevance', 'newest', 'price_asc', 'price_desc']).optional(),
+  sort: sortSchema.optional(),
   minPrice: z.number().min(0).max(100_000).optional(),
   maxPrice: z.number().min(0).max(100_000).optional(),
 });
 
+const crawlSchema = z.object({
+  q: z.string().trim().min(1, 'Nhập từ khoá, link sản phẩm hoặc link shop').max(500),
+  /** Số sản phẩm muốn cào (từ khoá, shop). */
+  limit: z.number().int().min(1).max(MAX_CRAWL, `Tối đa ${MAX_CRAWL} sản phẩm mỗi lần cào`).default(100),
+  sort: sortSchema.optional(),
+  /** Lấy thêm đánh giá (tổng, 30 ngày) cho từng sản phẩm: chậm hơn. */
+  withReviews: z.boolean().default(true),
+});
+
 /** Sản phẩm trả về giao diện: thêm tuổi và "đang lên" (yêu thích mỗi ngày). */
-function view(i: IdeaItem) {
+function view(i: IdeaItem & { reviewCount?: number | null; reviews30d?: number | null }) {
   return {
     listingId: i.listingId,
     shopId: i.shopId,
@@ -32,11 +49,49 @@ function view(i: IdeaItem) {
     listedAt: i.listedAt,
     ageDays: ageDays(i.listedAt),
     favPerDay: favPerDay(i.favorites, i.listedAt),
+    reviewCount: i.reviewCount ?? null,
+    reviews30d: i.reviews30d ?? null,
   };
 }
 
 function shopView(s: IdeaShop) {
   return { ...s, ageDays: ageDays(s.openedAt) };
+}
+
+/** Bản đã lưu → cùng dạng với kết quả tra cứu. */
+function rowView(p: ListIdeaProduct & { shop: ShopRow | null }) {
+  return view({
+    listingId: p.listingId,
+    shopId: p.shopId,
+    shopName: p.shop?.name ?? null,
+    title: p.title,
+    description: p.description,
+    url: p.url,
+    price: p.price,
+    currency: p.currency,
+    image: p.image,
+    images: (p.images as string[]) ?? [],
+    favorites: p.favorites,
+    tags: p.tags,
+    hasVariations: p.hasVariations,
+    personalizable: p.personalizable,
+    listedAt: p.listedAt,
+    reviewCount: p.reviewCount,
+    reviews30d: p.reviews30d,
+  });
+}
+
+/** Mỗi nguồn (từ khoá, shop, sản phẩm) một bản cào: cào lại thì cập nhật bản đó. */
+function crawlKey(input: LookupInput): string {
+  if (input.kind === 'listing') return `listing:${input.id}`;
+  if (input.kind === 'shop') return `shop:${input.name.toLowerCase()}`;
+  return `search:${input.keywords.toLowerCase().replace(/\s+/g, ' ').trim()}`;
+}
+
+function parseOrFail(q: string): LookupInput {
+  const input = parseLookup(q);
+  if (!input) throw new BadRequestException(['Không nhận ra link này. Dán link sản phẩm, link shop, link trang tìm kiếm hoặc gõ từ khoá']);
+  return input;
 }
 
 @Injectable()
@@ -46,50 +101,134 @@ export class ListIdeasService {
     private readonly client: ListIdeasClient,
   ) {}
 
+  private async savedSummary(key: string) {
+    const c = await this.prisma.listIdeaCrawl.findUnique({ where: { key }, select: { id: true, count: true, crawledAt: true } });
+    return c ?? null;
+  }
+
   /**
-   * Tra cứu theo ô nhập: từ khoá (tìm), link/mã sản phẩm (một sản phẩm), link/tên shop (sản phẩm đang bán của shop).
-   * Kết quả lưu lại (shop, sản phẩm) để mở chi tiết, theo dõi và đăng sau này.
+   * Tra cứu chỉ để xem (không lưu): từ khoá, link/mã sản phẩm, link/tên shop.
+   * Kèm thông tin lần cào trước của cùng nguồn (nếu có).
    */
   async lookup(body: unknown) {
     const b = parseOrThrow(lookupSchema, body);
-    const input = parseLookup(b.q);
-    if (!input) throw new BadRequestException(['Không nhận ra link này. Dán link sản phẩm, link shop, link trang tìm kiếm hoặc gõ từ khoá']);
+    const input = parseOrFail(b.q);
     this.client.assertConfigured();
+    const saved = await this.savedSummary(crawlKey(input));
 
     if (input.kind === 'listing') {
       const raw = await this.client.listing(input.id);
-      const item = toItem(raw);
       const shop = raw.shop ? toShop(raw.shop) : null;
-      await this.save([raw]);
-      return { kind: 'listing' as const, query: input.id, shop: shop && shopView(shop), items: [view(item)], total: 1, nextOffset: null };
+      return { kind: 'listing' as const, query: input.id, shop: shop && shopView(shop), items: [view(toItem(raw))], total: 1, nextOffset: null, saved };
     }
 
     if (input.kind === 'shop') {
-      const found = await this.client.findShops(input.name);
-      const exact = found.results.find((s) => s.shop_name.toLowerCase() === input.name.toLowerCase());
-      if (!exact) throw new NotFoundException(`Không tìm thấy shop “${input.name}”`);
-      const shop = toShop(exact);
-      const sort: SearchSort = b.sort ?? 'newest';
-      const page = await this.client.shopListings(shop.shopId, { limit: PAGE_SIZE, offset: b.offset, sort });
+      const shop = await this.findShop(input.name);
+      const page = await this.client.shopListings(shop.shopId, { limit: PAGE_SIZE, offset: b.offset, sort: b.sort ?? 'newest' });
       const full = await this.withImages(page.results);
-      await this.saveShop(shop);
-      await this.save(full);
-      return { kind: 'shop' as const, query: shop.name, shop: shopView(shop), items: full.map((r) => view(toItem(r))), total: page.count, nextOffset: b.offset + PAGE_SIZE < page.count ? b.offset + PAGE_SIZE : null };
+      return { kind: 'shop' as const, query: shop.name, shop: shopView(shop), items: full.map((r) => view(toItem(r))), total: page.count, nextOffset: b.offset + PAGE_SIZE < page.count ? b.offset + PAGE_SIZE : null, saved };
     }
 
-    const sort: SearchSort = b.sort ?? 'relevance';
-    const page = await this.client.search(input.keywords, { limit: PAGE_SIZE, offset: b.offset, sort, minPrice: b.minPrice, maxPrice: b.maxPrice });
+    const page = await this.client.search(input.keywords, { limit: PAGE_SIZE, offset: b.offset, sort: b.sort ?? 'relevance', minPrice: b.minPrice, maxPrice: b.maxPrice });
     const full = await this.withImages(page.results);
-    await this.save(full);
-    return { kind: 'search' as const, query: input.keywords, shop: null, items: full.map((r) => view(toItem(r))), total: page.count, nextOffset: b.offset + PAGE_SIZE < page.count ? b.offset + PAGE_SIZE : null };
+    return { kind: 'search' as const, query: input.keywords, shop: null, items: full.map((r) => view(toItem(r))), total: page.count, nextOffset: b.offset + PAGE_SIZE < page.count ? b.offset + PAGE_SIZE : null, saved };
+  }
+
+  private async findShop(name: string): Promise<IdeaShop> {
+    const found = await this.client.findShops(name);
+    const exact = found.results.find((s) => s.shop_name.toLowerCase() === name.toLowerCase());
+    if (!exact) throw new NotFoundException(`Không tìm thấy shop “${name}”`);
+    return toShop(exact);
   }
 
   /** Kết quả tìm không kèm ảnh/shop: lấy lại theo lô (giữ thứ tự). */
   private async withImages(rows: RawListing[]): Promise<RawListing[]> {
     if (!rows.length) return [];
-    const batch = await this.client.listings(rows.map((r) => String(r.listing_id)));
-    const byId = new Map(batch.results.map((r) => [r.listing_id, r]));
-    return rows.map((r) => byId.get(r.listing_id) ?? r);
+    const out: RawListing[] = [];
+    for (let i = 0; i < rows.length; i += 100) {
+      const chunk = rows.slice(i, i + 100);
+      const batch = await this.client.listings(chunk.map((r) => String(r.listing_id)));
+      const byId = new Map(batch.results.map((r) => [r.listing_id, r]));
+      out.push(...chunk.map((r) => byId.get(r.listing_id) ?? r));
+    }
+    return out;
+  }
+
+  // -------------------------------------------------------------------- cào
+
+  /**
+   * Cào đã xác nhận: lấy tới `limit` sản phẩm của từ khoá/shop (hoặc một sản phẩm), kèm đánh giá nếu chọn,
+   * lưu shop + sản phẩm và gom vào một bản cào theo nguồn (cào lại cùng nguồn thì thay danh sách).
+   */
+  async crawl(body: unknown, actor: AuthUser) {
+    const b = parseOrThrow(crawlSchema, body);
+    const input = parseOrFail(b.q);
+    this.client.assertConfigured();
+
+    let rows: RawListing[];
+    let total: number;
+    let query: string;
+    let shop: IdeaShop | null = null;
+    if (input.kind === 'listing') {
+      rows = [await this.client.listing(input.id)];
+      total = 1;
+      query = input.id;
+    } else if (input.kind === 'shop') {
+      shop = await this.findShop(input.name);
+      query = shop.name;
+      ({ rows, total } = await this.collect((offset, limit) => this.client.shopListings(shop!.shopId, { limit, offset, sort: b.sort ?? 'newest' }), b.limit));
+    } else {
+      query = input.keywords;
+      ({ rows, total } = await this.collect((offset, limit) => this.client.search(input.keywords, { limit, offset, sort: b.sort ?? 'relevance' }), b.limit));
+    }
+    rows = await this.withImages(rows);
+    if (shop) await this.saveShop(shop);
+    await this.save(rows);
+
+    if (b.withReviews) await this.fetchReviews(rows.map((r) => String(r.listing_id)));
+
+    const ids = [...new Set(rows.map((r) => String(r.listing_id)))];
+    const key = crawlKey(input);
+    const now = new Date();
+    const crawl = await this.prisma.$transaction(async (tx) => {
+      const c = await tx.listIdeaCrawl.upsert({
+        where: { key },
+        create: { key, kind: input.kind, query, shopId: shop?.shopId ?? null, total, count: ids.length, withReviews: b.withReviews, createdById: actor.id, crawledAt: now },
+        update: { query, shopId: shop?.shopId ?? null, total, count: ids.length, withReviews: b.withReviews, createdById: actor.id, crawledAt: now },
+      });
+      await tx.listIdeaCrawlItem.deleteMany({ where: { crawlId: c.id } });
+      await tx.listIdeaCrawlItem.createMany({ data: ids.map((listingId, position) => ({ crawlId: c.id, listingId, position })) });
+      return c;
+    });
+    return { crawl: await this.crawlSummary(crawl.id) };
+  }
+
+  /** Lấy liên tiếp từng trang 100 tới khi đủ `limit` hoặc hết. */
+  private async collect(fetchPage: (offset: number, limit: number) => Promise<{ count: number; results: RawListing[] }>, limit: number) {
+    const rows: RawListing[] = [];
+    let total = 0;
+    for (let offset = 0; rows.length < limit; offset += 100) {
+      const page = await fetchPage(offset, Math.min(100, limit - rows.length));
+      total = page.count;
+      rows.push(...page.results);
+      if (!page.results.length || offset + 100 >= page.count) break;
+    }
+    return { rows: rows.slice(0, limit), total };
+  }
+
+  private async fetchReviews(ids: string[]) {
+    const queue = [...ids];
+    const worker = async () => {
+      for (let id = queue.shift(); id; id = queue.shift()) {
+        try {
+          const r = await this.client.reviews(id);
+          await this.prisma.listIdeaProduct.update({ where: { listingId: id }, data: { reviewCount: r.count, reviews30d: recentCount(r.results.map((x) => x.created_timestamp)), detailSyncedAt: new Date() } });
+        } catch {
+          // Thiếu đánh giá một sản phẩm: bỏ qua, phần còn lại vẫn lưu.
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: REVIEW_CONCURRENCY }, worker));
   }
 
   private async saveShop(s: IdeaShop) {
@@ -99,15 +238,11 @@ export class ListIdeasService {
 
   private async save(rows: RawListing[]) {
     const shops = new Map<string, IdeaShop>();
-    for (const r of rows) {
-      const shop = r.shop ? toShop(r.shop) : { shopId: String(r.shop_id), name: String(r.shop_id), title: null, url: null, iconUrl: null, currency: null, soldCount: 0, reviewCount: 0, reviewAverage: null, activeCount: 0, openedAt: null };
-      if (!shops.has(shop.shopId) || r.shop) shops.set(shop.shopId, shop);
-    }
-    for (const s of shops.values()) {
-      const known = await this.prisma.listIdeaShop.findUnique({ where: { shopId: s.shopId }, select: { shopId: true } });
-      // Chỉ có id (thiếu thông tin shop): tạo bản tối thiểu, không ghi đè thông tin đã có.
-      if (s.name === s.shopId && known) continue;
-      await this.saveShop(s);
+    for (const r of rows) if (r.shop) shops.set(String(r.shop_id), toShop(r.shop));
+    for (const s of shops.values()) await this.saveShop(s);
+    // Sản phẩm thiếu thông tin shop: tạo shop tối thiểu theo id, không ghi đè shop đã có.
+    for (const id of new Set(rows.filter((r) => !r.shop).map((r) => String(r.shop_id)))) {
+      if (!shops.has(id)) await this.prisma.listIdeaShop.upsert({ where: { shopId: id }, create: { shopId: id, name: id }, update: {} });
     }
     for (const r of rows) {
       const i = toItem(r);
@@ -116,12 +251,45 @@ export class ListIdeasService {
     }
   }
 
-  /** Chi tiết một sản phẩm: lấy mới từ nguồn (ảnh, shop) và đánh giá (tổng, 30 ngày). */
+  private async crawlSummary(id: string) {
+    const c = await this.prisma.listIdeaCrawl.findUniqueOrThrow({ where: { id }, include: { createdBy: { select: { id: true, name: true } } } });
+    const shop = c.shopId ? await this.prisma.listIdeaShop.findUnique({ where: { shopId: c.shopId } }) : null;
+    return { id: c.id, kind: c.kind, query: c.query, total: c.total, count: c.count, withReviews: c.withReviews, crawledAt: c.crawledAt, createdBy: c.createdBy, shop: shop && shopView({ ...shop, title: shop.title, url: shop.url, iconUrl: shop.iconUrl, currency: shop.currency }) };
+  }
+
+  /** Các lần cào (cả team dùng chung), mới nhất trước. */
+  async crawls() {
+    const rows = await this.prisma.listIdeaCrawl.findMany({
+      orderBy: { crawledAt: 'desc' },
+      take: 200,
+      include: { createdBy: { select: { id: true, name: true } }, items: { orderBy: { position: 'asc' }, take: 4, select: { product: { select: { image: true } } } } },
+    });
+    return rows.map((c) => ({ id: c.id, kind: c.kind, query: c.query, total: c.total, count: c.count, withReviews: c.withReviews, crawledAt: c.crawledAt, createdBy: c.createdBy, thumbs: c.items.map((i) => i.product.image).filter(Boolean) }));
+  }
+
+  /** Sản phẩm đã cào của một lần cào, từ dữ liệu đã lưu (không gọi nguồn). */
+  async crawlItems(id: string) {
+    const items = await this.prisma.listIdeaCrawlItem.findMany({ where: { crawlId: id }, orderBy: { position: 'asc' }, include: { product: { include: { shop: true } } } });
+    const exists = await this.prisma.listIdeaCrawl.count({ where: { id } });
+    if (!exists) throw new NotFoundException('Không tìm thấy lần cào');
+    return { crawl: await this.crawlSummary(id), items: items.map((i) => rowView(i.product)) };
+  }
+
+  /** Xoá một lần cào (Admin hoặc người cào). Sản phẩm không còn thuộc lần cào nào thì xoá theo. */
+  async deleteCrawl(id: string, actor: AuthUser) {
+    const c = await this.prisma.listIdeaCrawl.findUnique({ where: { id } });
+    if (!c) throw new NotFoundException('Không tìm thấy lần cào');
+    if (actor.role !== 'ADMIN' && c.createdById !== actor.id) throw new ForbiddenException('Chỉ người cào hoặc Admin được xoá');
+    await this.prisma.listIdeaCrawl.delete({ where: { id } });
+    await this.prisma.listIdeaProduct.deleteMany({ where: { crawlItems: { none: {} } } });
+    await this.prisma.listIdeaShop.deleteMany({ where: { products: { none: {} } } });
+  }
+
+  /** Chi tiết một sản phẩm (chỉ xem): ảnh, shop, đánh giá. Sản phẩm đã cào thì cập nhật số đánh giá. */
   async detail(listingId: string) {
     if (!/^\d{5,15}$/.test(listingId)) throw new NotFoundException('Mã sản phẩm không hợp lệ');
     this.client.assertConfigured();
     const raw = await this.client.listing(listingId);
-    await this.save([raw]);
     const item = toItem(raw);
     let reviewCount: number | null = null;
     let reviews30d: number | null = null;
@@ -129,17 +297,15 @@ export class ListIdeasService {
       const r = await this.client.reviews(listingId);
       reviewCount = r.count;
       reviews30d = recentCount(r.results.map((x) => x.created_timestamp));
-      await this.prisma.listIdeaProduct.update({ where: { listingId }, data: { reviewCount, reviews30d, detailSyncedAt: new Date() } });
+      await this.prisma.listIdeaProduct.updateMany({ where: { listingId }, data: { reviewCount, reviews30d, detailSyncedAt: new Date() } });
     } catch {
       // Không lấy được đánh giá: vẫn hiện phần còn lại.
     }
     return {
-      ...view(item),
+      ...view({ ...item, reviewCount, reviews30d }),
       description: item.description,
       images: item.images,
       tags: item.tags,
-      reviewCount,
-      reviews30d,
       shop: raw.shop ? shopView(toShop(raw.shop)) : null,
     };
   }

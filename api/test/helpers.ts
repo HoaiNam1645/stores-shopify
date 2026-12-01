@@ -110,7 +110,7 @@ export async function createTestApp(): Promise<TestContext> {
 }
 
 export async function resetDb(prisma: PrismaService): Promise<void> {
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE list_idea_products, list_idea_shops, audit_logs, listing_batch_items, listing_batches, idea_images, idea_products, idea_stores, idea_sync_runs, analytics_daily, analytics_breakdowns, fx_rates, listing_targets, listings, uploads, banned_keywords, templates, stores, users RESTART IDENTITY CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE list_idea_crawl_items, list_idea_crawls, list_idea_products, list_idea_shops, audit_logs, listing_batch_items, listing_batches, idea_images, idea_products, idea_stores, idea_sync_runs, analytics_daily, analytics_breakdowns, fx_rates, listing_targets, listings, uploads, banned_keywords, templates, stores, users RESTART IDENTITY CASCADE');
 }
 
 export async function createUser(

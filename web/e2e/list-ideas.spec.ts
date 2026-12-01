@@ -50,6 +50,33 @@ test("link sản phẩm: thẻ shop; xem mọi sản phẩm của shop; trang ch
   await expect(page.getByRole("link", { name: "Mở trang gốc ↗" }).first()).toHaveAttribute("target", "_blank");
 });
 
+test("chỉ xem cho tới khi xác nhận cào; cào xong xem ở tab Đã cào; xoá", async ({ page }) => {
+  const r = await (await page.request.post("/api/list-ideas/lookup", { data: { q: "funny calendar 2027" } })).json();
+  const id = r.items[1].listingId as string;
+  await page.goto(`/list-ideas?q=${encodeURIComponent(`/listing/${id}`)}`);
+  await hideDevOverlay(page);
+  const bar = page.getByRole("region", { name: "Cào dữ liệu" });
+  await expect(bar).toContainText("Đang xem, chưa lưu", { timeout: 60_000 });
+  await bar.getByRole("button", { name: "Xác nhận cào sản phẩm này" }).click();
+  await expect(page.getByText("Đã cào và lưu")).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("link", { name: "Xem trong Đã cào" }).click();
+  await expect(page).toHaveURL(/tab=saved&crawl=/);
+  await expect(page.locator(".li-crawl-title")).toContainText(id);
+  await expect(page.locator(".idea-card")).toHaveCount(1);
+
+  // Tra cứu lại cùng sản phẩm: báo đã cào
+  await page.goto(`/list-ideas?q=${encodeURIComponent(`/listing/${id}`)}`);
+  await expect(page.getByRole("region", { name: "Cào dữ liệu" })).toContainText("Đã cào 1 sản phẩm", { timeout: 60_000 });
+
+  // Danh sách lần cào, mở và xoá
+  await page.goto("/list-ideas?tab=saved");
+  await page.locator(".li-crawl-card", { hasText: id }).click();
+  await page.getByRole("button", { name: "Xoá" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Xoá" }).click();
+  await expect(page).toHaveURL(/tab=saved$/);
+  await expect(page.locator(".li-crawl-card", { hasText: id })).toHaveCount(0);
+});
+
 test("ô nhập không nhận ra: báo lỗi rõ", async ({ page }) => {
   await page.goto("/list-ideas?q=https%3A%2F%2Fexample.com%2Fabout");
   await expect(page.locator(".alert-danger")).toContainText("Không nhận ra link");

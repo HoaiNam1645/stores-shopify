@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { api, ApiError } from "@/lib/api";
-import { ageText, money, type ListIdeaItem, type ListIdeaShop, type ListLookup, type ListSort } from "@/lib/list-ideas";
+import { ageText, money, type CrawlSummary, type ListIdeaItem, type ListIdeaShop, type ListLookup, type ListSort } from "@/lib/list-ideas";
+import { SavedCrawls } from "./saved-crawls";
 
 /** Sắp xếp: hỏi nguồn theo liên quan/mới/giá; "đang lên" và "yêu thích" sắp lại các sản phẩm đã tải. */
 type ViewSort = ListSort | "trending" | "favorites";
@@ -18,6 +19,7 @@ const SORTS: { value: ViewSort; label: string }[] = [
 ];
 const serverSort = (s: ViewSort): ListSort | undefined => (s === "trending" || s === "favorites" ? undefined : s);
 const errText = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
+const LIMITS = [48, 100, 200, 500];
 
 function Thumb({ src, alt }: { src: string | null; alt: string }) {
   const [failed, setFailed] = useState(false);
@@ -51,7 +53,7 @@ export function ShopCard({ shop, showAll }: { shop: ListIdeaShop; showAll?: bool
   );
 }
 
-function Card({ p }: { p: ListIdeaItem }) {
+export function IdeaCard({ p }: { p: ListIdeaItem }) {
   return (
     <li className="idea-cell">
       <Link href={`/list-ideas/${p.listingId}`} className="idea-card" target="_blank" rel="noopener">
@@ -64,7 +66,7 @@ function Card({ p }: { p: ListIdeaItem }) {
           <span className="xs muted idea-store">{p.shopName ?? "—"}</span>
           <span className="idea-price">{money(p.price, p.currency)}</span>
           <span className="idea-sales">
-            <span><b>{p.favorites.toLocaleString("vi-VN")}</b> yêu thích</span>
+            <span><b>{p.favorites.toLocaleString("vi-VN")}</b> yêu thích{p.reviews30d !== null ? <> · <b>{p.reviews30d}</b> đánh giá 30 ngày</> : null}</span>
             <span className="muted">Đăng {ageText(p.ageDays)} trước{p.personalizable ? " · cá nhân hoá" : ""}</span>
           </span>
         </div>
@@ -73,7 +75,76 @@ function Card({ p }: { p: ListIdeaItem }) {
   );
 }
 
-export function ListIdeasBrowser() {
+/** Kết quả tra cứu chỉ để xem; bấm xác nhận mới cào và lưu. */
+function CrawlBar({ res, q, sort, onDone }: { res: ListLookup; q: string; sort: ViewSort; onDone: (c: CrawlSummary) => void }) {
+  const single = res.kind === "listing";
+  const cap = Math.min(res.total, 500);
+  const options = [...new Set([...LIMITS.filter((n) => n < cap), cap])];
+  const [limit, setLimit] = useState(Math.min(100, cap));
+  const [withReviews, setWithReviews] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<CrawlSummary | null>(null);
+  const n = single ? 1 : limit;
+
+  async function crawl() {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ crawl: CrawlSummary }>("/list-ideas/crawls", { body: { q, limit: n, withReviews, ...(serverSort(sort) ? { sort: serverSort(sort) } : {}) } });
+      setDone(r.crawl);
+      onDone(r.crawl);
+    } catch (err) {
+      setError(errText(err, "Không cào được"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (done) {
+    return (
+      <div role="status" className="alert alert-success li-crawlbar">
+        <span>Đã cào và lưu <strong>{done.count}</strong> sản phẩm{done.withReviews ? " (kèm đánh giá)" : ""}.</span>
+        <Link className="btn btn-sm" href={`/list-ideas?tab=saved&crawl=${done.id}`}>Xem trong Đã cào</Link>
+      </div>
+    );
+  }
+  return (
+    <section className="card li-crawlbar" aria-label="Cào dữ liệu">
+      <div className="small">
+        <strong>Đang xem, chưa lưu.</strong>{" "}
+        {res.saved ? (
+          <>
+            Đã cào {res.saved.count} sản phẩm lúc {new Date(res.saved.crawledAt).toLocaleString("vi-VN")} ·{" "}
+            <Link href={`/list-ideas?tab=saved&crawl=${res.saved.id}`}>Xem bản đã cào</Link>. Cào lại sẽ cập nhật bản đó.
+          </>
+        ) : (
+          "Muốn lưu lại để xem sau và dùng tiếp thì xác nhận cào."
+        )}
+      </div>
+      <div className="row" style={{ gap: 10 }}>
+        {!single && (
+          <>
+            <label htmlFor="li-limit" className="small muted">Số sản phẩm</label>
+            <select id="li-limit" className="input input-sm" style={{ width: "auto" }} value={limit} disabled={busy} onChange={(e) => setLimit(Number(e.target.value))}>
+              {options.map((x) => <option key={x} value={x}>{x === res.total ? `Tất cả (${x})` : x}</option>)}
+            </select>
+          </>
+        )}
+        <label className="check small">
+          <input type="checkbox" checked={withReviews} disabled={busy} onChange={(e) => setWithReviews(e.target.checked)} /> Kèm đánh giá 30 ngày (chậm hơn)
+        </label>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy || n === 0} onClick={() => void crawl()}>
+          {busy ? `Đang cào ${n} sản phẩm…` : single ? "Xác nhận cào sản phẩm này" : `Xác nhận cào ${n} sản phẩm`}
+        </button>
+      </div>
+      {busy && n > 100 && <span className="xs muted">Có thể mất vài chục giây.</span>}
+      {error && <span role="alert" className="small text-danger">{error}</span>}
+    </section>
+  );
+}
+
+function Lookup() {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -145,13 +216,6 @@ export function ListIdeasBrowser() {
 
   return (
     <>
-      <div className="page-head">
-        <div>
-          <h1>List Ideas</h1>
-          <p className="sub">Tìm ý tưởng sản phẩm theo từ khoá, link sản phẩm hoặc link shop. Bấm vào sản phẩm để xem chi tiết.</p>
-        </div>
-      </div>
-
       <form className="row li-search" onSubmit={submit} role="search">
         <label htmlFor="li-q" className="sr-only">Từ khoá, link sản phẩm hoặc link shop</label>
         <input
@@ -173,7 +237,7 @@ export function ListIdeasBrowser() {
       {!q && (
         <div className="card empty">
           <div className="title">Bắt đầu bằng một từ khoá hoặc một link</div>
-          <p className="muted">Gõ từ khoá (ví dụ “embroidered sweatshirt”), hoặc dán link một sản phẩm, một shop, hay link trang tìm kiếm. Hệ thống tự nhận ra.</p>
+          <p className="muted">Gõ từ khoá (ví dụ “embroidered sweatshirt”), hoặc dán link một sản phẩm, một shop, hay link trang tìm kiếm. Kết quả chỉ để xem; muốn lưu thì bấm “Xác nhận cào”.</p>
         </div>
       )}
       {err && <div role="alert" className="alert alert-danger">{err}</div>}
@@ -182,6 +246,7 @@ export function ListIdeasBrowser() {
       {res && (
         <>
           {res.shop && <ShopCard shop={res.shop} showAll={res.kind === "listing"} />}
+          {res.total > 0 && <CrawlBar key={key} res={res} q={q} sort={sort} onDone={(c) => setData({ key, res: { ...res, saved: { id: c.id, count: c.count, crawledAt: c.crawledAt } } })} />}
           <div className="row" style={{ justifyContent: "space-between" }}>
             <h2 className="small" style={{ fontWeight: 600 }}>{heading}</h2>
             {(sort === "trending" || sort === "favorites") && <span className="xs muted">Sắp lại {items.length} sản phẩm đã tải</span>}
@@ -190,7 +255,7 @@ export function ListIdeasBrowser() {
             <div className="card empty"><div className="title">Không có sản phẩm nào</div></div>
           ) : (
             <ul className="idea-grid" aria-label="Sản phẩm">
-              {items.map((p) => <Card key={p.listingId} p={p} />)}
+              {items.map((p) => <IdeaCard key={p.listingId} p={p} />)}
             </ul>
           )}
           {res.nextOffset !== null && (
@@ -201,6 +266,26 @@ export function ListIdeasBrowser() {
           <p className="xs muted">Nguồn không công bố số đã bán của từng sản phẩm; “đang lên” tính bằng lượt yêu thích chia số ngày từ lúc đăng. Số đã bán ở thẻ shop là của cả shop.</p>
         </>
       )}
+    </>
+  );
+}
+
+export function ListIdeasBrowser() {
+  const params = useSearchParams();
+  const tab = params.get("tab") === "saved" ? "saved" : "lookup";
+  return (
+    <>
+      <div className="page-head">
+        <div>
+          <h1>List Ideas</h1>
+          <p className="sub">Tìm ý tưởng sản phẩm theo từ khoá, link sản phẩm hoặc link shop. Xem trước, xác nhận cào để lưu, rồi xem lại ở tab Đã cào.</p>
+        </div>
+      </div>
+      <nav className="tabs" aria-label="List Ideas">
+        <Link href="/list-ideas" className="tab" aria-current={tab === "lookup" ? "page" : undefined}>Tra cứu</Link>
+        <Link href="/list-ideas?tab=saved" className="tab" aria-current={tab === "saved" ? "page" : undefined}>Đã cào</Link>
+      </nav>
+      {tab === "saved" ? <SavedCrawls /> : <Lookup />}
     </>
   );
 }
