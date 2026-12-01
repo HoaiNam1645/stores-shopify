@@ -160,7 +160,7 @@ function CrawlList() {
       <div className="card empty">
         <div className="title">Chưa cào gì</div>
         <p className="muted">Ở tab Tra cứu, tìm từ khoá hoặc dán link rồi bấm “Xác nhận cào” để lưu sản phẩm vào đây.</p>
-        <Link href="/list-ideas" className="btn btn-primary">Mở Tra cứu</Link>
+        <Link href="/list-ideas?tab=lookup" className="btn btn-primary">Mở Tra cứu</Link>
       </div>
     );
   }

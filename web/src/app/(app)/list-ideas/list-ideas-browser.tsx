@@ -272,7 +272,8 @@ function Lookup() {
 
 export function ListIdeasBrowser() {
   const params = useSearchParams();
-  const tab = params.get("tab") === "saved" ? "saved" : "lookup";
+  // Mặc định mở Đã cào; có ô tra cứu (q) hoặc tab=lookup thì mở Tra cứu.
+  const tab = params.get("tab") === "lookup" || (params.get("q") && params.get("tab") !== "saved") ? "lookup" : "saved";
   return (
     <>
       <div className="page-head">
@@ -282,8 +283,8 @@ export function ListIdeasBrowser() {
         </div>
       </div>
       <nav className="tabs" aria-label="List Ideas">
-        <Link href="/list-ideas" className="tab" aria-current={tab === "lookup" ? "page" : undefined}>Tra cứu</Link>
-        <Link href="/list-ideas?tab=saved" className="tab" aria-current={tab === "saved" ? "page" : undefined}>Đã cào</Link>
+        <Link href="/list-ideas" className="tab" aria-current={tab === "saved" ? "page" : undefined}>Đã cào</Link>
+        <Link href="/list-ideas?tab=lookup" className="tab" aria-current={tab === "lookup" ? "page" : undefined}>Tra cứu</Link>
       </nav>
       {tab === "saved" ? <SavedCrawls /> : <Lookup />}
     </>

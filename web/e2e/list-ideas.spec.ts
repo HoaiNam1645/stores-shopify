@@ -14,7 +14,7 @@ test.beforeAll(async ({ browser }) => {
 });
 
 test("tìm theo từ khoá: lưới sản phẩm; sắp theo đang lên; tải thêm", async ({ page }) => {
-  await page.goto("/list-ideas");
+  await page.goto("/list-ideas?tab=lookup");
   await hideDevOverlay(page);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("List Ideas");
   await page.getByLabel("Từ khoá, link sản phẩm hoặc link shop").fill("embroidered sweatshirt");
@@ -34,7 +34,7 @@ test("link sản phẩm: thẻ shop; xem mọi sản phẩm của shop; trang ch
   // Lấy một sản phẩm thật từ kết quả tìm, rồi dán dạng đường dẫn sản phẩm
   const r = await (await page.request.post("/api/list-ideas/lookup", { data: { q: "funny calendar 2027" } })).json();
   const id = r.items[0].listingId as string;
-  await page.goto("/list-ideas");
+  await page.goto("/list-ideas?tab=lookup");
   await page.getByLabel("Từ khoá, link sản phẩm hoặc link shop").fill(`/listing/${id}/some-title`);
   await page.getByRole("button", { name: "Tìm" }).click();
   const shop = page.locator(".li-shop");
@@ -48,6 +48,11 @@ test("link sản phẩm: thẻ shop; xem mọi sản phẩm của shop; trang ch
   await expect(page.locator(".idea-bigprice")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("Yêu thích", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Mở trang gốc ↗" }).first()).toHaveAttribute("target", "_blank");
+});
+
+test("mặc định mở tab Đã cào", async ({ page }) => {
+  await page.goto("/list-ideas");
+  await expect(page.getByRole("link", { name: "Đã cào" })).toHaveAttribute("aria-current", "page");
 });
 
 test("chỉ xem cho tới khi xác nhận cào; cào xong xem ở tab Đã cào; xoá", async ({ page }) => {
