@@ -6,6 +6,7 @@ import { HealthController } from './health/health.controller.js';
 import { BatchesModule } from './batches/batches.module.js';
 import { IdeasModule } from './ideas/ideas.module.js';
 import { ListIdeasModule } from './list-ideas/list-ideas.module.js';
+import { BoardArchiveModule } from './board-archive/board-archive.module.js';
 import { KeywordsModule } from './keywords/keywords.module.js';
 import { ListingsModule } from './listings/listings.module.js';
 import { UploadsModule } from './uploads/uploads.module.js';
@@ -14,7 +15,7 @@ import { TemplatesModule } from './templates/templates.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
-  imports: [CoreModule, AuthModule, UsersModule, StoresModule, TemplatesModule, KeywordsModule, UploadsModule, ListingsModule, AnalyticsModule, IdeasModule, BatchesModule, ListIdeasModule],
+  imports: [CoreModule, AuthModule, UsersModule, StoresModule, TemplatesModule, KeywordsModule, UploadsModule, ListingsModule, AnalyticsModule, IdeasModule, BatchesModule, ListIdeasModule, BoardArchiveModule],
   controllers: [HealthController],
 })
 export class AppModule {}

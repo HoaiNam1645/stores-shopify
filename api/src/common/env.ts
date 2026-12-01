@@ -20,6 +20,8 @@ export interface AppEnv {
   felineIdeas: { url: string; token: string; team: string } | null;
   /** List Ideas: nguồn sản phẩm tham khảo (API công khai, khoá app). null = chưa cấu hình. */
   listIdeas: { url: string; key: string; secret: string; imageHosts: string[] } | null;
+  /** Kho ảnh mẫu từ board lưu trữ (Trello, chỉ đọc). null = chưa cấu hình. */
+  boardSource: { key: string; token: string; board: string; prefixes: string[] } | null;
   /** DigitalOcean Spaces (S3) cho ảnh. null = lưu ổ đĩa (uploadDir). */
   spaces: { endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string; prefix: string } | null;
 }
@@ -77,6 +79,15 @@ export function loadEnv(): AppEnv {
             key: process.env.LIST_IDEAS_KEY,
             secret: process.env.LIST_IDEAS_SECRET,
             imageHosts: (process.env.LIST_IDEAS_IMAGE_HOSTS ?? '').split(',').map((h) => h.trim()).filter(Boolean),
+          }
+        : null,
+    boardSource:
+      process.env.BOARD_SOURCE_KEY && process.env.BOARD_SOURCE_TOKEN && process.env.BOARD_SOURCE_BOARD
+        ? {
+            key: process.env.BOARD_SOURCE_KEY,
+            token: process.env.BOARD_SOURCE_TOKEN,
+            board: process.env.BOARD_SOURCE_BOARD,
+            prefixes: (process.env.BOARD_SOURCE_PREFIXES ?? 'FMP,SPT,CRT').split(',').map((p) => p.trim().toUpperCase()).filter(Boolean),
           }
         : null,
     spaces: spacesFromEnv(),

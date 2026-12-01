@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/dialogs";
 import { useUser } from "@/components/user-context";
 import { api, ApiError } from "@/lib/api";
 import { crawlLookupHref, crawlQuery, KIND_LABEL, SOURCE_LABEL, type CrawlSummary, type ListIdeaItem } from "@/lib/list-ideas";
+import { ArchiveView } from "./archive-view";
 import { IdeaCard, ShopCard } from "./list-ideas-browser";
 
 type SavedSort = "position" | "trending" | "favorites" | "reviews30d" | "newest" | "price_asc" | "price_desc";
@@ -159,12 +160,17 @@ function CrawlList() {
   const [rows, setRows] = useState<CrawlRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const sources = Object.keys(SOURCE_LABEL);
+  const archive = params.get("source") === "archive";
   const source = sources.includes(params.get("source") ?? "") ? params.get("source")! : "market";
+  const [archiveCount, setArchiveCount] = useState<number | null>(null);
 
   useEffect(() => {
     api<{ crawls: CrawlRow[] }>("/list-ideas/crawls")
       .then((r) => setRows(r.crawls))
       .catch((err) => setError(errText(err, "Không tải được danh sách")));
+    api<{ totals: { cards: number } }>("/board-archive/facets")
+      .then((r) => setArchiveCount(r.totals.cards))
+      .catch(() => undefined);
   }, []);
 
   const of = (s: string) => (rows ?? []).filter((r) => (r.source ?? "market") === s);
@@ -179,16 +185,22 @@ function CrawlList() {
             type="button"
             role="tab"
             className="tab"
-            aria-selected={s === source}
+            aria-selected={!archive && s === source}
             onClick={() => router.replace(`/list-ideas${s === "market" ? "" : `?source=${s}`}`)}
           >
             {SOURCE_LABEL[s]}
             {rows && <span className="tab-count">{of(s).length}</span>}
           </button>
         ))}
+        <button type="button" role="tab" className="tab" aria-selected={archive} onClick={() => router.replace("/list-ideas?source=archive")}>
+          Trello
+          {archiveCount !== null && <span className="tab-count">{archiveCount}</span>}
+        </button>
       </div>
 
-      {error ? (
+      {archive ? (
+        <ArchiveView />
+      ) : error ? (
         <div role="alert" className="alert alert-danger">{error}</div>
       ) : !rows ? (
         <p className="muted" role="status">Đang tải…</p>

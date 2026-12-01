@@ -575,3 +575,67 @@ model ListIdeaCrawlItem {
   @@index([listingId])
   @@map("list_idea_crawl_items")
 }
+
+/// Kho mẫu cũ từ board lưu trữ: mỗi card một mẫu (mã FMP…, SPT…, CRT…), chỉ ảnh (kèm ảnh bìa).
+model ArchiveCard {
+  /// Mã card trên board.
+  id          String         @id
+  /// Mã mẫu ở đầu tên card, ví dụ FMP125.
+  code        String
+  /// Phần chữ của mã: FMP, SPT, CRT.
+  prefix      String
+  name        String
+  listName    String?        @map("list_name")
+  url         String?
+  labels      String[]
+  coverId     String?        @map("cover_id")
+  imageCount  Int            @default(0) @map("image_count")
+  bytes       BigInt         @default(0)
+  /// Đã xoá trong Macor: giữ lại để lần cào sau không lấy lại.
+  deletedAt   DateTime?      @map("deleted_at")
+  importedAt  DateTime       @default(now()) @map("imported_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  images      ArchiveImage[]
+
+  @@index([prefix, deletedAt])
+  @@index([code])
+  @@map("archive_cards")
+}
+
+model ArchiveImage {
+  /// Mã file đính kèm trên board.
+  id         String      @id
+  cardId     String      @map("card_id")
+  card       ArchiveCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  name       String
+  mimeType   String      @map("mime_type")
+  bytes      Int
+  width      Int?
+  height     Int?
+  storageKey String      @map("storage_key")
+  thumbKey   String?     @map("thumb_key")
+  isCover    Boolean     @default(false) @map("is_cover")
+  position   Int
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  @@index([cardId, position])
+  @@map("archive_images")
+}
+
+/// Một lần cào kho mẫu (chạy nền).
+model ArchiveRun {
+  id          String    @id @default(uuid())
+  /// RUNNING | DONE | FAILED | STOPPED
+  status      String
+  totalCards  Int       @default(0) @map("total_cards")
+  doneCards   Int       @default(0) @map("done_cards")
+  images      Int       @default(0)
+  bytes       BigInt    @default(0)
+  failed      Int       @default(0)
+  error       String?
+  createdById String?   @map("created_by_id")
+  startedAt   DateTime  @default(now()) @map("started_at")
+  finishedAt  DateTime? @map("finished_at")
+
+  @@map("archive_runs")
+}

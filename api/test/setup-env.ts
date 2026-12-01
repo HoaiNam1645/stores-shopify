@@ -18,3 +18,7 @@ process.env.LIST_IDEAS_API_URL = 'https://list-ideas.test/v1';
 process.env.LIST_IDEAS_KEY = 'test-key';
 process.env.LIST_IDEAS_SECRET = 'test-secret';
 process.env.LIST_IDEAS_IMAGE_HOSTS = '.img.test';
+process.env.BOARD_SOURCE_KEY = 'test-key';
+process.env.BOARD_SOURCE_TOKEN = 'test-token';
+process.env.BOARD_SOURCE_BOARD = 'testboard';
+process.env.BOARD_SOURCE_PREFIXES = 'FMP,SPT,CRT';

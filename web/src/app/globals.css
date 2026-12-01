@@ -633,3 +633,24 @@ dialog.modal.li-lookup-modal[open] { display: flex; flex-direction: column; }
   .li-lookup-body { padding: 12px; }
 }
 .tab .tab-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; background: var(--neutral-chip); color: var(--text-2); }
+
+/* Kho mẫu Trello */
+.ar-import { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); flex-wrap: wrap; }
+.ar-import-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1 1 260px; }
+.ar-progress { height: 6px; border-radius: 3px; background: var(--neutral-chip); overflow: hidden; }
+.ar-progress span { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width 0.4s; }
+.ar-filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.ar-filters input[type="search"] { flex: 1 1 240px; min-width: 0; }
+.ar-filters select { width: auto; max-width: 100%; }
+.ar-bulk { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; min-height: 32px; }
+.ar-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; }
+.ar-card { position: relative; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; min-width: 0; }
+.ar-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+.ar-cover { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; padding: 0; border: 0; background: var(--neutral-chip); cursor: pointer; width: 100%; }
+.ar-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ar-check { position: absolute; top: 8px; left: 8px; width: 18px; height: 18px; accent-color: var(--accent); }
+.ar-meta { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; min-width: 0; }
+.ar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ar-images { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; max-height: 60vh; overflow: auto; }
+.ar-images li { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ar-images img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--neutral-chip); border-radius: 8px; display: block; }

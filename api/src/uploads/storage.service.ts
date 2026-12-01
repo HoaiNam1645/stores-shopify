@@ -46,4 +46,9 @@ export class StorageService {
   exists(key: string): Promise<boolean> {
     return this.disk.exists(key);
   }
+
+  /** Xoá nhiều file; file không còn thì bỏ qua. */
+  async delete(keys: string[]): Promise<void> {
+    if (keys.length) await this.disk.delete(keys);
+  }
 }
