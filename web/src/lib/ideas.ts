@@ -21,7 +21,9 @@ export interface IdeaSummary {
   totalStores: number;
   sold30d: number;
   sold7d: number;
-  fastest: { storeId: number; productId: string; title: string; perDay: number } | null;
+  soldToday: number;
+  soldYesterday: number;
+  top: { storeId: number; productId: string; title: string; soldToday: number; soldYesterday: number } | null;
   lastRun: IdeaSyncRun | null;
   lastSyncedAt: string | null;
 }
@@ -48,6 +50,8 @@ export interface IdeaProduct {
   priceMax: number | null;
   currency: string;
   skuCount: number;
+  soldToday: number;
+  soldYesterday: number;
   sold7d: number;
   sold30d: number;
   orders30d: number;
@@ -145,7 +149,7 @@ export interface IdeaDetail {
   options: { name: string; values: string[] }[];
   variants: IdeaVariant[];
   package: { weight_grams: number | null; length: number | null; width: number | null; height: number | null; unit: string | null } | null;
-  sales: { sold7d: number; sold30d: number; orders30d: number; perDay: number };
+  sales: { soldToday: number; soldYesterday: number; sold7d: number; sold30d: number; orders30d: number; perDay: number };
   priceMin: number | null;
   priceMax: number | null;
   inventory: number;
@@ -157,7 +161,8 @@ export interface IdeaDetail {
 export const SORTS = [
   { value: "sold_30d", label: "Bán chạy 30 ngày" },
   { value: "sold_7d", label: "Bán chạy 7 ngày" },
-  { value: "per_day", label: "Bán nhanh nhất / ngày" },
+  { value: "sold_today", label: "Bán chạy hôm nay" },
+  { value: "sold_yesterday", label: "Bán chạy hôm qua" },
   { value: "newest", label: "Mới đăng" },
   { value: "price_asc", label: "Giá thấp → cao" },
   { value: "price_desc", label: "Giá cao → thấp" },
@@ -195,3 +200,6 @@ export const CONFIDENCE: Record<SuggestConfidence, { label: string; chip: string
   medium: { label: "Cần xác nhận", chip: "chip-warning" },
   low: { label: "Không nhận diện được", chip: "chip-danger" },
 };
+
+/** Ngày tính số bán: theo giờ Los Angeles (ngày bán của shop TikTok US), số tại lần đồng bộ gần nhất. */
+export const DAY_SALES_HINT = "Số bán chính xác theo ngày giờ Mỹ (Los Angeles), tại lần đồng bộ gần nhất";

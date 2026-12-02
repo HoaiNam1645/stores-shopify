@@ -37,7 +37,14 @@ describe('Đồng bộ Ideas', () => {
     expect(await ctx.prisma.ideaProduct.count()).toBe(250);
     const s = (await a.get('/api/ideas/summary').expect(200)).body;
     expect(s).toMatchObject({ team: 'G024', products: 250, storesWithProducts: 2, totalStores: 2 });
-    expect(s.fastest.title).toBe('Embroidered Sweatshirt 249');
+    // Bán chạy hôm nay: 3 đơn (i % 4 = 3), cùng số thì hôm qua nhiều hơn, rồi 30 ngày.
+    expect(s.top).toMatchObject({ title: 'Embroidered Sweatshirt 239', soldToday: 3, soldYesterday: 2 });
+    expect(s.soldToday).toBeGreaterThan(0);
+
+    const byToday = (await a.get('/api/ideas/products?sort=sold_today&perPage=3').expect(200)).body.data;
+    expect(byToday.map((p: { soldToday: number; soldYesterday: number }) => [p.soldToday, p.soldYesterday])).toEqual([[3, 2], [3, 2], [3, 2]]);
+    const byYesterday = (await a.get('/api/ideas/products?sort=sold_yesterday&perPage=1').expect(200)).body.data[0];
+    expect(byYesterday).toMatchObject({ soldYesterday: 2, soldToday: 3 });
   });
 
   it('sản phẩm biến mất chỉ bị đánh dấu khi đã lấy đủ mọi trang; lỗi giữa chừng giữ dữ liệu cũ', async () => {

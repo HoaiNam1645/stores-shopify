@@ -36,6 +36,8 @@ export class FakeFeline {
       price_max: 30 + (i % 5),
       currency: 'USD',
       sku_count: 12,
+      sold_today: i % 4,
+      sold_yesterday: i % 3,
       sold_7d: i % 7,
       sold_30d: i,
       orders_30d: i,

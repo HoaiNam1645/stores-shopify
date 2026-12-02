@@ -7,7 +7,7 @@ import { DataTable } from "@/components/data-table";
 import { CopyButton } from "@/components/dialogs";
 import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
-import { n, priceText, type IdeaDetail as Detail, type IdeaListing, type IdeaVariant } from "@/lib/ideas";
+import { DAY_SALES_HINT, n, priceText, type IdeaDetail as Detail, type IdeaListing, type IdeaVariant } from "@/lib/ideas";
 import { TARGET_LABEL } from "@/lib/listing-types";
 
 const PAGE = 25;
@@ -198,10 +198,11 @@ export function IdeaDetail() {
           <section className="card" aria-label="Giá và số bán" style={{ gap: 14 }}>
             <div className="idea-bigprice">{priceText(d.priceMin, d.priceMax, d.currency)}</div>
             <div className="idea-kpis">
+              <div title={DAY_SALES_HINT}><span className="kpi-label">Hôm nay</span><strong>{n(d.sales.soldToday)}</strong></div>
+              <div title={DAY_SALES_HINT}><span className="kpi-label">Hôm qua</span><strong>{n(d.sales.soldYesterday)}</strong></div>
               <div><span className="kpi-label">Bán 30 ngày</span><strong>{n(d.sales.sold30d)}</strong></div>
               <div><span className="kpi-label">Bán 7 ngày</span><strong>{n(d.sales.sold7d)}</strong></div>
               <div><span className="kpi-label">Đơn 30 ngày</span><strong>{n(d.sales.orders30d)}</strong></div>
-              <div><span className="kpi-label">Mỗi ngày</span><strong>{d.sales.perDay.toFixed(1)}</strong></div>
             </div>
           </section>
           <section className="card" aria-labelledby="ii-h" style={{ gap: 12 }}>

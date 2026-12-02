@@ -10,13 +10,15 @@ import { FelineError, FelineIdeasClient, normalizeDetail, type FelineProduct, ty
 const listSchema = z.object({
   q: z.string().trim().max(200).default(''),
   storeId: z.coerce.number().int().positive().optional(),
-  sort: z.enum(['sold_30d', 'sold_7d', 'per_day', 'newest', 'price_asc', 'price_desc']).default('sold_30d'),
+  sort: z.enum(['sold_today', 'sold_yesterday', 'sold_30d', 'sold_7d', 'per_day', 'newest', 'price_asc', 'price_desc']).default('sold_30d'),
   minSold: z.coerce.number().int().min(0).default(0),
   page: z.coerce.number().int().min(1).default(1),
   perPage: z.coerce.number().int().min(1).max(100).default(48),
 });
 
 const ORDER: Record<z.output<typeof listSchema>['sort'], Prisma.IdeaProductOrderByWithRelationInput[]> = {
+  sold_today: [{ soldToday: 'desc' }, { soldYesterday: 'desc' }, { sold30d: 'desc' }, { productId: 'desc' }],
+  sold_yesterday: [{ soldYesterday: 'desc' }, { soldToday: 'desc' }, { sold30d: 'desc' }, { productId: 'desc' }],
   sold_30d: [{ sold30d: 'desc' }, { sold7d: 'desc' }, { productId: 'desc' }],
   sold_7d: [{ sold7d: 'desc' }, { sold30d: 'desc' }, { productId: 'desc' }],
   per_day: [{ perDay: 'desc' }, { sold30d: 'desc' }, { productId: 'desc' }],
@@ -119,6 +121,8 @@ export class IdeasService {
       priceMax: p.price_max,
       currency: p.currency || 'USD',
       skuCount: p.sku_count ?? 0,
+      soldToday: p.sold_today ?? 0,
+      soldYesterday: p.sold_yesterday ?? 0,
       sold7d: p.sold_7d ?? 0,
       sold30d: p.sold_30d ?? 0,
       orders30d: p.orders_30d ?? 0,
@@ -148,11 +152,12 @@ export class IdeasService {
     const [products, stores, agg, lastRun, lastOk] = await Promise.all([
       this.prisma.ideaProduct.count({ where: { removed: false } }),
       this.prisma.ideaProduct.groupBy({ by: ['storeId'], where: { removed: false } }),
-      this.prisma.ideaProduct.aggregate({ where: { removed: false }, _sum: { sold30d: true, sold7d: true } }),
+      this.prisma.ideaProduct.aggregate({ where: { removed: false }, _sum: { sold30d: true, sold7d: true, soldToday: true, soldYesterday: true } }),
       this.latestRun(),
       this.prisma.ideaSyncRun.findFirst({ where: { status: { in: ['SUCCEEDED', 'PARTIAL'] } }, orderBy: { startedAt: 'desc' } }),
     ]);
-    const top = await this.prisma.ideaProduct.findFirst({ where: { removed: false }, orderBy: [{ perDay: 'desc' }] });
+    // Bán chạy nhất hôm nay; hôm nay chưa có đơn thì lấy theo hôm qua.
+    const top = await this.prisma.ideaProduct.findFirst({ where: { removed: false, OR: [{ soldToday: { gt: 0 } }, { soldYesterday: { gt: 0 } }] }, orderBy: ORDER.sold_today });
     return {
       team: this.feline.team,
       products,
@@ -160,7 +165,9 @@ export class IdeasService {
       totalStores: await this.prisma.ideaStore.count(),
       sold30d: agg._sum.sold30d ?? 0,
       sold7d: agg._sum.sold7d ?? 0,
-      fastest: top ? { storeId: top.storeId, productId: top.productId, title: top.title, perDay: top.perDay } : null,
+      soldToday: agg._sum.soldToday ?? 0,
+      soldYesterday: agg._sum.soldYesterday ?? 0,
+      top: top ? { storeId: top.storeId, productId: top.productId, title: top.title, soldToday: top.soldToday, soldYesterday: top.soldYesterday } : null,
       lastRun,
       lastSyncedAt: lastOk?.finishedAt ?? null,
     };
@@ -210,6 +217,8 @@ export class IdeasService {
             detail: detail as unknown as Prisma.InputJsonValue,
             detailSyncedAt: fetchedAt,
             title: d.title,
+            soldToday: d.sales?.sold_today ?? row.soldToday,
+            soldYesterday: d.sales?.sold_yesterday ?? row.soldYesterday,
             sold7d: d.sales?.sold_7d ?? row.sold7d,
             sold30d: d.sales?.sold_30d ?? row.sold30d,
             image: d.images?.[0] ?? row.image,
@@ -248,7 +257,14 @@ export class IdeasService {
       options: d.options ?? [],
       variants: d.variants ?? [],
       package: d.package,
-      sales: { sold7d: d.sales?.sold_7d ?? row.sold7d, sold30d: d.sales?.sold_30d ?? row.sold30d, orders30d: row.orders30d, perDay: row.perDay },
+      sales: {
+        soldToday: d.sales?.sold_today ?? row.soldToday,
+        soldYesterday: d.sales?.sold_yesterday ?? row.soldYesterday,
+        sold7d: d.sales?.sold_7d ?? row.sold7d,
+        sold30d: d.sales?.sold_30d ?? row.sold30d,
+        orders30d: row.orders30d,
+        perDay: row.perDay,
+      },
       priceMin: prices.length ? Math.min(...prices) : row.priceMin,
       priceMax: prices.length ? Math.max(...prices) : row.priceMax,
       inventory: d.variants.reduce((n, v) => n + (v.inventory ?? 0), 0),

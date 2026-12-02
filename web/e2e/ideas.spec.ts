@@ -39,6 +39,22 @@ test("lọc, sắp xếp, tìm; bộ lọc nằm trên URL và còn nguyên khi 
   await expect(page.getByLabel("Tìm sản phẩm")).toHaveValue(word);
 });
 
+test("sắp xếp bán chạy hôm nay / hôm qua: số theo ngày là số nguyên, đúng thứ tự", async ({ page, request }) => {
+  const top = (await (await request.get("/api/ideas/products?sort=sold_today&perPage=5")).json()).data as { soldToday: number; soldYesterday: number }[];
+  for (let i = 1; i < top.length; i++) expect(top[i - 1]!.soldToday).toBeGreaterThanOrEqual(top[i]!.soldToday);
+  await page.goto("/ideas");
+  await hideDevOverlay(page);
+  for (const [value, label] of [["sold_today", "Bán chạy hôm nay"], ["sold_yesterday", "Bán chạy hôm qua"]]) {
+    await page.getByLabel("Sắp xếp").selectOption({ label });
+    await expect(page).toHaveURL(new RegExp(`sort=${value}`));
+    await expect(page.locator(".idea-card").first()).toBeVisible();
+  }
+  // Nhãn trên ảnh: số nguyên của hôm nay và hôm qua, không còn số trung bình "/ngày".
+  const badge = page.locator(".idea-media .idea-badge").first();
+  if (top[0] && (top[0].soldToday || top[0].soldYesterday)) await expect(badge).toHaveText(/^Hôm nay \d+ · Hôm qua \d+$/);
+  await expect(page.getByText(/\/ngày/)).toHaveCount(0);
+});
+
 test("chi tiết: ảnh chuyển được, lọc biến thể theo option, bảng thẳng hàng", async ({ page }) => {
   await page.goto("/ideas?sold=1");
   await page.goto((await page.locator(".idea-card").first().getAttribute("href"))!);

@@ -7,7 +7,7 @@ import { useUser } from "@/components/user-context";
 import { api, ApiError } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { MAX_BATCH, useIdeaSelection } from "@/lib/idea-selection";
-import { n, priceText, SORTS, type IdeaProduct, type IdeaStore, type IdeaSummary, type IdeaSyncRun } from "@/lib/ideas";
+import { DAY_SALES_HINT, n, priceText, SORTS, type IdeaProduct, type IdeaStore, type IdeaSummary, type IdeaSyncRun } from "@/lib/ideas";
 
 const PER_PAGE = 48;
 const errText = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
@@ -168,14 +168,14 @@ export function IdeasBrowser() {
         <div className="kpi">
           <div className="kpi-label">Đã bán 30 ngày</div>
           <div className="kpi-value">{s ? n(s.sold30d) : "—"}</div>
-          <div className="xs muted">{s ? `7 ngày: ${n(s.sold7d)}` : ""}</div>
+          <div className="xs muted" title={DAY_SALES_HINT}>{s ? `7 ngày: ${n(s.sold7d)} · hôm qua: ${n(s.soldYesterday)} · hôm nay: ${n(s.soldToday)}` : ""}</div>
         </div>
         <div className="kpi">
-          <div className="kpi-label">Bán nhanh nhất</div>
-          {s?.fastest ? (
+          <div className="kpi-label">{s?.top && !s.top.soldToday ? "Bán chạy nhất hôm qua" : "Bán chạy nhất hôm nay"}</div>
+          {s?.top ? (
             <>
-              <Link href={`/ideas/${s.fastest.storeId}/${s.fastest.productId}`} className="idea-fastest" title={s.fastest.title} target="_blank" rel="noopener">{s.fastest.title}</Link>
-              <div className="xs muted">+{s.fastest.perDay.toFixed(1)}/ngày</div>
+              <Link href={`/ideas/${s.top.storeId}/${s.top.productId}`} className="idea-fastest" title={s.top.title} target="_blank" rel="noopener">{s.top.title}</Link>
+              <div className="xs muted" title={DAY_SALES_HINT}>Hôm nay: {n(s.top.soldToday)} · Hôm qua: {n(s.top.soldYesterday)}</div>
             </>
           ) : (
             <div className="kpi-value">—</div>
@@ -249,7 +249,9 @@ export function IdeasBrowser() {
                   <Link href={`/ideas/${p.storeId}/${p.productId}`} className={`idea-card${sel.has(p) ? " selected" : ""}`} target="_blank" rel="noopener">
                     <div className="idea-media">
                       <Thumb src={p.image} alt={p.title} />
-                      {p.perDay >= 0.1 && <span className="idea-badge">+{p.perDay >= 10 ? Math.round(p.perDay) : p.perDay.toFixed(1)}/ngày</span>}
+                      {(p.soldToday > 0 || p.soldYesterday > 0) && (
+                        <span className="idea-badge" title={DAY_SALES_HINT}>Hôm nay {n(p.soldToday)} · Hôm qua {n(p.soldYesterday)}</span>
+                      )}
                       {p.published && (
                         <span
                           className={`idea-badge-done${p.published.running && !p.published.stores.length ? " running" : ""}`}

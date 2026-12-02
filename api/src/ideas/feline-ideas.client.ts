@@ -25,6 +25,9 @@ export interface FelineProduct {
   price_max: number | null;
   currency: string | null;
   sku_count: number;
+  /** Có từ khi Feline trả số theo ngày; bản cũ không có. */
+  sold_today?: number;
+  sold_yesterday?: number;
   sold_7d: number;
   sold_30d: number;
   orders_30d: number;
@@ -59,7 +62,7 @@ export interface FelineProductDetail {
     sold_30d: number;
   }[];
   package: { weight_grams: number | null; length: number | null; width: number | null; height: number | null; unit: string | null } | null;
-  sales: { sold_7d: number; sold_30d: number };
+  sales: { sold_today?: number; sold_yesterday?: number; sold_7d: number; sold_30d: number };
   synced_at: string | null;
   warnings: string[];
 }

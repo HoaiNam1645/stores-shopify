@@ -361,6 +361,9 @@ model IdeaProduct {
   priceMax       Float?    @map("price_max")
   currency       String    @default("USD")
   skuCount       Int       @default(0) @map("sku_count")
+  /// Số bán chính xác trong ngày hôm nay / hôm qua (giờ Los Angeles), tại lần đồng bộ gần nhất.
+  soldToday      Int       @default(0) @map("sold_today")
+  soldYesterday  Int       @default(0) @map("sold_yesterday")
   sold7d         Int       @default(0) @map("sold_7d")
   sold30d        Int       @default(0) @map("sold_30d")
   orders30d      Int       @default(0) @map("orders_30d")
