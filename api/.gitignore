@@ -6,3 +6,5 @@ dist
 coverage
 *.tsbuildinfo
 storage
+render/.venv
+__pycache__

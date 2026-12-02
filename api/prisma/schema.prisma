@@ -639,3 +639,67 @@ model ArchiveRun {
 
   @@map("archive_runs")
 }
+
+/// Cảnh mockup: ảnh nền trống + các vùng đặt thiết kế (4 góc, lưới uốn), mặt nạ và lớp phủ tuỳ chọn.
+model MockupScene {
+  id          String         @id @default(uuid())
+  name        String
+  width       Int
+  height      Int
+  baseKey     String         @map("base_key")
+  thumbKey    String         @map("thumb_key")
+  maskKey     String?        @map("mask_key")
+  overlayKey  String?        @map("overlay_key")
+  /// [{ id, name, corners, grid, aspect, fit, shading, whitePoint, design }]
+  slots       Json           @default("[]")
+  /// Tăng mỗi lần đổi ảnh nền / mặt nạ / lớp phủ (khoá cache ảnh).
+  version     Int            @default(1)
+  createdById String?        @map("created_by_id")
+  createdAt   DateTime       @default(now()) @map("created_at")
+  updatedAt   DateTime       @updatedAt @map("updated_at")
+  renders     MockupRender[]
+
+  @@map("mockup_scenes")
+}
+
+/// Ảnh thiết kế tải lên để ghép vào mockup.
+model MockupDesign {
+  id          String   @id @default(uuid())
+  name        String
+  mimeType    String   @map("mime_type")
+  bytes       Int
+  width       Int
+  height      Int
+  storageKey  String   @map("storage_key")
+  thumbKey    String   @map("thumb_key")
+  createdById String?  @map("created_by_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@map("mockup_designs")
+}
+
+/// Ảnh mockup đã dựng.
+model MockupRender {
+  id          String       @id @default(uuid())
+  sceneId     String?      @map("scene_id")
+  scene       MockupScene? @relation(fields: [sceneId], references: [id], onDelete: SetNull)
+  sceneName   String       @map("scene_name")
+  /// [{ source: "archive" | "upload", id, name, code }]
+  designs     Json
+  /// Tên gợi ý khi tải về, ví dụ FMP125-ten-canh.jpg
+  filename    String
+  format      String
+  width       Int
+  height      Int
+  bytes       Int
+  ms          Int
+  storageKey  String       @map("storage_key")
+  thumbKey    String       @map("thumb_key")
+  createdById String?      @map("created_by_id")
+  createdAt   DateTime     @default(now()) @map("created_at")
+
+  @@index([createdAt])
+  @@index([sceneId])
+  @@map("mockup_renders")
+}
