@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 function useModal(open: boolean) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -24,10 +24,11 @@ export function ConfirmDialog(props: {
   onCancel: () => void;
 }) {
   const ref = useModal(props.open);
+  const titleId = useId();
   return (
-    <dialog ref={ref} className="modal" aria-labelledby="confirm-title" onCancel={(e) => { e.preventDefault(); props.onCancel(); }}>
+    <dialog ref={ref} className="modal" aria-labelledby={titleId} onCancel={(e) => { e.preventDefault(); props.onCancel(); }}>
       <div className="modal-body">
-        <h2 id="confirm-title">{props.title}</h2>
+        <h2 id={titleId}>{props.title}</h2>
         <div className="muted" style={{ color: "var(--text-2)" }}>{props.children}</div>
         <div className="modal-actions">
           <button type="button" className="btn" onClick={props.onCancel} disabled={props.pending}>Huỷ</button>
@@ -47,17 +48,18 @@ export function ConfirmDialog(props: {
 
 export function Modal({ open, title, onClose, children, wide }: { open: boolean; title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useModal(open);
+  const titleId = useId();
   return (
     <dialog
       ref={ref}
       className="modal"
-      aria-labelledby="modal-title"
+      aria-labelledby={titleId}
       style={wide ? { width: "min(720px, calc(100vw - 32px))" } : undefined}
       onCancel={(e) => { e.preventDefault(); onClose(); }}
     >
       {open && (
         <div className="modal-body">
-          <h2 id="modal-title">{title}</h2>
+          <h2 id={titleId}>{title}</h2>
           {children}
         </div>
       )}

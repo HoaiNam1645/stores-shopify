@@ -21,6 +21,14 @@ export interface RawCard {
   attachments: RawAttachment[];
 }
 
+export interface RawBoard {
+  id: string;
+  name: string;
+  shortLink: string;
+  url: string;
+  closed: boolean;
+}
+
 export class BoardSourceError extends HttpException {}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -35,7 +43,7 @@ export class BoardArchiveClient {
   constructor(@Inject(APP_ENV) private readonly env: AppEnv) {}
 
   config() {
-    if (!this.env.boardSource) throw new ServiceUnavailableException('Chưa cấu hình board lưu trữ (BOARD_SOURCE_KEY, BOARD_SOURCE_TOKEN, BOARD_SOURCE_BOARD)');
+    if (!this.env.boardSource) throw new ServiceUnavailableException('Chưa cấu hình khoá board lưu trữ (BOARD_SOURCE_KEY, BOARD_SOURCE_TOKEN)');
     return this.env.boardSource;
   }
 
@@ -68,17 +76,21 @@ export class BoardArchiveClient {
     }
   }
 
-  async lists(): Promise<Map<string, string>> {
-    const b = this.config().board;
-    const res = await this.request(`https://api.trello.com/1/boards/${encodeURIComponent(b)}/lists?filter=all&fields=name`, false);
+  /** Thông tin board theo mã hoặc shortLink; 404 nếu không có hoặc khoá không có quyền. */
+  async board(ref: string): Promise<RawBoard> {
+    const res = await this.request(`https://api.trello.com/1/boards/${encodeURIComponent(ref)}?fields=name,shortLink,url,closed`, false);
+    return (await res.json()) as RawBoard;
+  }
+
+  async lists(boardId: string): Promise<Map<string, string>> {
+    const res = await this.request(`https://api.trello.com/1/boards/${encodeURIComponent(boardId)}/lists?filter=all&fields=name`, false);
     const rows = (await res.json()) as { id: string; name: string }[];
     return new Map(rows.map((l) => [l.id, l.name]));
   }
 
-  async cards(): Promise<RawCard[]> {
-    const b = this.config().board;
+  async cards(boardId: string): Promise<RawCard[]> {
     const url =
-      `https://api.trello.com/1/boards/${encodeURIComponent(b)}/cards/all` +
+      `https://api.trello.com/1/boards/${encodeURIComponent(boardId)}/cards/all` +
       '?fields=name,idList,closed,idAttachmentCover,shortUrl,labels&attachments=true&attachment_fields=id,name,bytes,mimeType,isUpload,url';
     const res = await this.request(url, false);
     return (await res.json()) as RawCard[];

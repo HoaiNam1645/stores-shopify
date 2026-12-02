@@ -21,7 +21,8 @@ export interface AppEnv {
   /** List Ideas: nguồn sản phẩm tham khảo (API công khai, khoá app). null = chưa cấu hình. */
   listIdeas: { url: string; key: string; secret: string; imageHosts: string[] } | null;
   /** Kho ảnh mẫu từ board lưu trữ (Trello, chỉ đọc). null = chưa cấu hình. */
-  boardSource: { key: string; token: string; board: string; prefixes: string[] } | null;
+  /** Khoá đọc board lưu trữ; board/prefixes: board mặc định (thêm vào danh sách khi danh sách còn trống). */
+  boardSource: { key: string; token: string; board: string | null; prefixes: string[] } | null;
   /** DigitalOcean Spaces (S3) cho ảnh. null = lưu ổ đĩa (uploadDir). */
   spaces: { endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string; prefix: string } | null;
 }
@@ -82,11 +83,11 @@ export function loadEnv(): AppEnv {
           }
         : null,
     boardSource:
-      process.env.BOARD_SOURCE_KEY && process.env.BOARD_SOURCE_TOKEN && process.env.BOARD_SOURCE_BOARD
+      process.env.BOARD_SOURCE_KEY && process.env.BOARD_SOURCE_TOKEN
         ? {
             key: process.env.BOARD_SOURCE_KEY,
             token: process.env.BOARD_SOURCE_TOKEN,
-            board: process.env.BOARD_SOURCE_BOARD,
+            board: process.env.BOARD_SOURCE_BOARD || null,
             prefixes: (process.env.BOARD_SOURCE_PREFIXES ?? 'FMP,SPT,CRT').split(',').map((p) => p.trim().toUpperCase()).filter(Boolean),
           }
         : null,

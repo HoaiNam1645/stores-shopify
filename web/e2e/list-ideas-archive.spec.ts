@@ -18,15 +18,34 @@ async function fakeArchive(page: Page) {
     cover: `/api/board-archive/images/i${i + 1}?size=thumb`,
   }));
   const deleted: string[][] = [];
+  const boards = [{ id: "B0", shortLink: "1KDbW6Ab", name: "KHO LƯU TRỮ 2021", url: "https://trello.com/b/1KDbW6Ab/kho", prefixes: ["FMP", "SPT", "CRT"], cards: 60, images: 120 }];
+  const calls: { method: string; path: string; body: unknown }[] = [];
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
   await page.route("**/api/board-archive/**", async (route) => {
     const u = new URL(route.request().url());
     const p = u.pathname.replace("/api/board-archive", "");
+    if (p.startsWith("/boards") || (p === "/import" && route.request().method() === "POST")) {
+      const method = route.request().method();
+      const body = route.request().postDataJSON() as Record<string, string> | null;
+      calls.push({ method, path: p, body });
+      if (p === "/import") return json(route, { run: null }, 201);
+      if (p === "/boards" && method === "GET") return json(route, { configured: true, boards });
+      if (p === "/boards" && method === "POST") {
+        if (!/trello\.com\/b\//.test(body!.url)) return json(route, { message: ["Link board không hợp lệ (dạng https://trello.com/b/…)"] }, 400);
+        boards.push({ id: "B1", shortLink: "6F18Kip0", name: "KHO LƯU TRỮ 2021 (Fmp-Spt)", url: "https://trello.com/b/6F18Kip0/kho", prefixes: body!.prefixes.split(/[ ,]+/).map((x) => x.toUpperCase()), cards: 0, images: 0 });
+        return json(route, { board: boards[1] }, 201);
+      }
+      const id = p.split("/")[2];
+      const b = boards.find((x) => x.id === id)!;
+      if (method === "PATCH") b.prefixes = body!.prefixes.split(/[ ,]+/).map((x) => x.toUpperCase());
+      if (method === "DELETE") boards.splice(boards.indexOf(b), 1);
+      return json(route, { board: b });
+    }
     if (p.startsWith("/images/")) return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
     if (p === "/import") return json(route, { run: { id: "r1", status: "DONE", totalCards: 60, doneCards: 60, images: 120, bytes: 1e9, failed: 0, error: null, startedAt: "2026-12-01T01:00:00Z", finishedAt: "2026-12-01T02:00:00Z" }, running: false });
     if (p === "/facets") {
       const by = (k: "FMP" | "SPT") => cards.filter((c) => c.prefix === k).length;
-      return json(route, { prefixes: [{ prefix: "FMP", count: by("FMP") }, { prefix: "SPT", count: by("SPT") }], lists: [{ name: "Lịch 2021", count: cards.length }], totals: { cards: cards.length, images: cards.length * 2, bytes: cards.length * 3_000_000 } });
+      return json(route, { boards: [{ id: "B0", name: "KHO LƯU TRỮ 2021", count: 50 }, { id: "B1", name: "KHO LƯU TRỮ 2021 (Fmp-Spt)", count: 10 }], prefixes: [{ prefix: "FMP", count: by("FMP") }, { prefix: "SPT", count: by("SPT") }], lists: [{ name: "Lịch 2021", count: cards.length }], totals: { cards: cards.length, images: cards.length * 2, bytes: cards.length * 3_000_000 } });
     }
     if (p === "/cards/delete") {
       const ids = (route.request().postDataJSON() as { ids: string[] }).ids;
@@ -37,6 +56,7 @@ async function fakeArchive(page: Page) {
     if (p === "/cards") {
       const q = (u.searchParams.get("q") ?? "").toLowerCase();
       const prefix = u.searchParams.get("prefix") ?? "";
+      calls.push({ method: "GET", path: `/cards?board=${u.searchParams.get("board") ?? ""}`, body: null });
       const page = Number(u.searchParams.get("page") ?? 1);
       const rows = cards.filter((c) => (!q || c.name.toLowerCase().includes(q)) && (!prefix || c.prefix === prefix));
       return json(route, { cards: rows.slice((page - 1) * 48, page * 48), total: rows.length, page, pages: Math.max(1, Math.ceil(rows.length / 48)) });
@@ -49,7 +69,7 @@ async function fakeArchive(page: Page) {
     }
     return route.fallback();
   });
-  return { deleted };
+  return { deleted, calls };
 }
 
 test("tab Trello: lọc, xem, xoá một, xoá hàng loạt", async ({ page }) => {
@@ -59,13 +79,13 @@ test("tab Trello: lọc, xem, xoá một, xoá hàng loạt", async ({ page }) =
   await page.getByRole("tab", { name: /Trello/ }).click();
   await expect(page).toHaveURL(/source=archive/);
   await expect(page.getByRole("tab", { name: /Trello/ })).toHaveAttribute("aria-selected", "true");
-  await expect(page.getByText("60 mẫu · 120 ảnh")).toBeVisible();
+  await expect(page.getByText(/^60 mẫu · 120 ảnh/)).toBeVisible();
   const grid = page.getByRole("list", { name: "Mẫu Trello" });
   await expect(grid.getByRole("listitem")).toHaveCount(48);
   await page.getByRole("button", { name: "Tải thêm" }).click();
   await expect(grid.getByRole("listitem")).toHaveCount(60);
 
-  await page.getByLabel("Mã").selectOption("SPT");
+  await page.getByLabel("Mã", { exact: true }).selectOption("SPT");
   await expect(grid.getByRole("listitem")).toHaveCount(10);
   await page.getByLabel("Tìm mẫu").fill("cat");
   await page.getByRole("button", { name: "Tìm", exact: true }).click();
@@ -84,7 +104,7 @@ test("tab Trello: lọc, xem, xoá một, xoá hàng loạt", async ({ page }) =
   expect(api.deleted).toEqual([["c52"]]);
 
   // Xoá hàng loạt.
-  await page.getByLabel("Mã").selectOption("");
+  await page.getByLabel("Mã", { exact: true }).selectOption("");
   await page.getByLabel("Tìm mẫu").fill("");
   await page.getByRole("button", { name: "Tìm", exact: true }).click();
   await expect(grid.getByRole("listitem")).toHaveCount(48);
@@ -97,4 +117,46 @@ test("tab Trello: lọc, xem, xoá một, xoá hàng loạt", async ({ page }) =
   await expect(grid.getByRole("listitem")).toHaveCount(11);
   expect(api.deleted[1]).toHaveLength(48);
   await expect(page.getByRole("tab", { name: /Trello/ })).toBeVisible();
+});
+
+test("tab Trello: thêm board bằng link, sửa mã, cào một board, lọc theo board", async ({ page }) => {
+  const api = await fakeArchive(page);
+  await page.goto("/list-ideas?source=archive");
+  await hideDevOverlay(page);
+  const panel = page.getByRole("region", { name: "Board Trello" });
+  await expect(panel.getByRole("listitem")).toHaveCount(1);
+  await expect(panel).toContainText("Mã: FMP, SPT, CRT · 60 mẫu");
+
+  await panel.getByRole("button", { name: "+ Thêm board" }).click();
+  const dialog = page.getByRole("dialog", { name: "Thêm board Trello" });
+  await expect(dialog.getByLabel("Mã cần cào")).toHaveValue("FMP, SPT");
+  await dialog.getByLabel("Link board").fill("https://example.com/x");
+  await dialog.getByRole("button", { name: "Thêm board" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("Link board không hợp lệ");
+  await dialog.getByLabel("Link board").fill("https://trello.com/b/6F18Kip0");
+  await dialog.getByRole("button", { name: "Thêm board" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(panel.getByRole("listitem")).toHaveCount(2);
+  await expect(panel).toContainText("KHO LƯU TRỮ 2021 (Fmp-Spt)");
+  expect(api.calls.findLast((c) => c.method === "POST" && c.path === "/boards")?.body).toEqual({ url: "https://trello.com/b/6F18Kip0", prefixes: "FMP, SPT" });
+
+  await panel.getByRole("button", { name: "Sửa mã KHO LƯU TRỮ 2021 (Fmp-Spt)" }).click();
+  const edit = page.getByRole("dialog", { name: /Mã cần cào/ });
+  await edit.getByLabel("Mã cần cào").fill("FMP, SPT, CRT");
+  await edit.getByRole("button", { name: "Lưu" }).click();
+  await expect(panel).toContainText("Mã: FMP, SPT, CRT · 0 mẫu");
+
+  await panel.getByRole("button", { name: "Cào KHO LƯU TRỮ 2021 (Fmp-Spt)" }).click();
+  await expect.poll(() => api.calls.find((c) => c.path === "/import")?.body).toEqual({ boardId: "B1" });
+  await expect(page.getByRole("button", { name: "Cào tất cả board" })).toBeVisible();
+
+  await page.getByLabel("Board", { exact: true }).selectOption("B1");
+  await expect.poll(() => api.calls.some((c) => c.path === "/cards?board=B1")).toBe(true);
+
+  await panel.getByRole("button", { name: "Bỏ KHO LƯU TRỮ 2021 (Fmp-Spt)" }).click();
+  await page.getByRole("dialog", { name: /Bỏ board/ }).getByRole("button", { name: "Bỏ board" }).click();
+  await expect(panel.getByRole("listitem")).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
+  await page.screenshot({ path: "test-results/archive-boards.png", fullPage: true });
 });

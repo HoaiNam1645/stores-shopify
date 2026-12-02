@@ -26,7 +26,17 @@ interface ArchiveImage {
   url: string;
   thumbUrl: string;
 }
+interface Board {
+  id: string;
+  shortLink: string;
+  name: string;
+  url: string;
+  prefixes: string[];
+  cards: number;
+  images: number;
+}
 interface Facets {
+  boards?: { id: string; name: string; count: number }[];
   prefixes: { prefix: string; count: number }[];
   lists: { name: string; count: number }[];
   totals: { cards: number; images: number; bytes: number };
@@ -34,6 +44,7 @@ interface Facets {
 interface Run {
   id: string;
   status: "RUNNING" | "DONE" | "FAILED" | "STOPPED";
+  boardId: string | null;
   totalCards: number;
   doneCards: number;
   images: number;
@@ -52,10 +63,109 @@ export function size(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }
 
-/** Lần cào gần nhất; Admin bấm cào / dừng. Trong lúc cào, cập nhật tiến độ vài giây một lần. */
+/** Board Trello được cào (Admin): thêm bằng link, chọn mã từng board, cào riêng một board, bỏ khỏi danh sách. */
+function BoardList({ boards, running, busy, onStart, onChanged }: { boards: Board[]; running: boolean; busy: boolean; onStart: (boardId?: string) => void; onChanged: () => void }) {
+  const [form, setForm] = useState<{ board: Board | null; url: string; prefixes: string } | null>(null);
+  const [remove, setRemove] = useState<Board | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save() {
+    if (!form) return;
+    setPending(true);
+    setError(null);
+    try {
+      if (form.board) await api(`/board-archive/boards/${encodeURIComponent(form.board.id)}`, { method: "PATCH", body: { prefixes: form.prefixes } });
+      else await api("/board-archive/boards", { body: { url: form.url, prefixes: form.prefixes } });
+      setForm(null);
+      onChanged();
+    } catch (err) {
+      setError(errText(err, "Không lưu được board"));
+    } finally {
+      setPending(false);
+    }
+  }
+  async function doRemove() {
+    if (!remove) return;
+    setPending(true);
+    try {
+      await api(`/board-archive/boards/${encodeURIComponent(remove.id)}`, { method: "DELETE" });
+      setRemove(null);
+      onChanged();
+    } catch (err) {
+      setRemove(null);
+      setError(errText(err, "Không bỏ được board"));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="ar-boards" aria-label="Board Trello">
+      <div className="ar-boards-head">
+        <strong className="small">Board Trello ({boards.length})</strong>
+        <button type="button" className="btn btn-sm" onClick={() => { setError(null); setForm({ board: null, url: "", prefixes: "FMP, SPT" }); }}>+ Thêm board</button>
+      </div>
+      {error && !form && <div role="alert" className="alert alert-danger">{error}</div>}
+      {boards.length === 0 ? (
+        <p className="small muted">Chưa có board nào. Bấm “+ Thêm board” và dán link board Trello.</p>
+      ) : (
+        <ul className="ar-board-list">
+          {boards.map((b) => (
+            <li key={b.id}>
+              <div className="ar-board-info">
+                <a href={b.url} target="_blank" rel="noreferrer noopener" className="small ar-name" title={b.name}><strong>{b.name}</strong> ↗</a>
+                <span className="xs muted">
+                  Mã: {b.prefixes.join(", ")} · {b.cards.toLocaleString("vi-VN")} mẫu · {b.images.toLocaleString("vi-VN")} ảnh
+                </span>
+              </div>
+              <div className="row" style={{ gap: 6 }}>
+                <button type="button" className="btn btn-sm" disabled={running || busy} onClick={() => onStart(b.id)} aria-label={`Cào ${b.name}`}>Cào</button>
+                <button type="button" className="btn btn-sm" onClick={() => { setError(null); setForm({ board: b, url: b.url, prefixes: b.prefixes.join(", ") }); }} aria-label={`Sửa mã ${b.name}`}>Sửa mã</button>
+                <button type="button" className="btn btn-sm btn-danger" disabled={running} onClick={() => setRemove(b)} aria-label={`Bỏ ${b.name}`}>Bỏ</button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      <Modal open={!!form} title={form?.board ? `Mã cần cào · ${form.board.name}` : "Thêm board Trello"} onClose={() => setForm(null)}>
+        {form && (
+          <form className="stack" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); void save(); }}>
+            {!form.board && (
+              <div className="field">
+                <label htmlFor="ar-board-url">Link board</label>
+                <input id="ar-board-url" className="input" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} placeholder="https://trello.com/b/…" autoFocus />
+                <span className="hint">Board phải xem được bằng tài khoản Trello đã cấu hình trên máy chủ.</span>
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="ar-board-prefixes">Mã cần cào</label>
+              <input id="ar-board-prefixes" className="input" value={form.prefixes} onChange={(e) => setForm({ ...form, prefixes: e.target.value })} placeholder="FMP, SPT" />
+              <span className="hint">Chỉ lấy card có tên bắt đầu bằng các mã này (ví dụ FMP125-…), cách nhau bằng dấu phẩy.</span>
+            </div>
+            {error && <div role="alert" className="alert alert-danger">{error}</div>}
+            <div className="modal-actions">
+              <button type="button" className="btn" onClick={() => setForm(null)} disabled={pending}>Huỷ</button>
+              <button type="submit" className="btn btn-primary" disabled={pending || (!form.board && !form.url.trim()) || !form.prefixes.trim()}>
+                {pending ? "Đang lưu…" : form.board ? "Lưu" : "Thêm board"}
+              </button>
+            </div>
+          </form>
+        )}
+      </Modal>
+      <ConfirmDialog open={!!remove} title={`Bỏ board “${remove?.name ?? ""}”?`} confirmLabel="Bỏ board" danger pending={pending} onConfirm={() => void doRemove()} onCancel={() => setRemove(null)}>
+        Board không được cào nữa. Mẫu đã cào từ board này vẫn giữ trong kho.
+      </ConfirmDialog>
+    </section>
+  );
+}
+
+/** Lần cào gần nhất; Admin quản lý board, bấm cào / dừng. Trong lúc cào, cập nhật tiến độ vài giây một lần. */
 function ImportBar({ onProgress }: { onProgress: () => void }) {
   const admin = useUser().role === "ADMIN";
   const [state, setState] = useState<{ run: Run | null; running: boolean } | null>(null);
+  const [boards, setBoards] = useState<Board[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -79,17 +189,29 @@ function ImportBar({ onProgress }: { onProgress: () => void }) {
   }, [tick]);
 
   const running = !!state?.running;
+  // Danh sách board: lúc mở, khi sửa, và khi cào xong (số mẫu đổi).
+  useEffect(() => {
+    if (!admin || running) return;
+    let alive = true;
+    api<{ boards: Board[] }>("/board-archive/boards")
+      .then((r) => alive && setBoards(r.boards))
+      .catch((err) => alive && setError(errText(err, "Không tải được danh sách board")));
+    return () => {
+      alive = false;
+    };
+  }, [admin, running, tick]);
+
   useEffect(() => {
     if (!running) return;
     const t = setInterval(() => setTick((x) => x + 1), 4000);
     return () => clearInterval(t);
   }, [running]);
 
-  async function start() {
+  async function start(boardId?: string) {
     setBusy(true);
     setError(null);
     try {
-      await api("/board-archive/import", { method: "POST" });
+      await api("/board-archive/import", { method: "POST", body: boardId ? { boardId } : {} });
       setTick((x) => x + 1);
     } catch (err) {
       setError(errText(err, "Không bắt đầu được"));
@@ -111,43 +233,48 @@ function ImportBar({ onProgress }: { onProgress: () => void }) {
 
   const r = state?.run;
   const pct = r && r.totalCards ? Math.round((r.doneCards / r.totalCards) * 100) : 0;
+  const runBoard = r?.boardId ? boards?.find((b) => b.id === r.boardId)?.name : null;
+  const scope = runBoard ? ` (${runBoard})` : "";
   return (
-    <div className="ar-import">
-      <div className="ar-import-info" role="status">
-        {!state ? null : running && r ? (
-          <>
-            <strong>Đang cào từ Trello… {r.doneCards.toLocaleString("vi-VN")}/{r.totalCards.toLocaleString("vi-VN")} mẫu</strong>
-            <div className="ar-progress" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
-            <span className="xs muted">{r.images.toLocaleString("vi-VN")} ảnh mới · {size(r.bytes)}{r.failed ? ` · ${r.failed} mẫu lỗi` : ""}</span>
-          </>
-        ) : r ? (
-          <span className="small muted">
-            Lần cào gần nhất {new Date(r.startedAt).toLocaleString("vi-VN")}:{" "}
-            {r.status === "DONE" ? "xong" : r.status === "STOPPED" ? "đã dừng" : "lỗi"} · {r.doneCards}/{r.totalCards} mẫu, {r.images} ảnh mới{r.failed ? `, ${r.failed} mẫu lỗi` : ""}
-            {r.status !== "DONE" && r.error ? ` (${r.error})` : ""}
-          </span>
+    <div className="ar-import-wrap">
+      <div className="ar-import">
+        <div className="ar-import-info" role="status">
+          {!state ? null : running && r ? (
+            <>
+              <strong>Đang cào từ Trello{scope}… {r.doneCards.toLocaleString("vi-VN")}/{r.totalCards.toLocaleString("vi-VN")} mẫu</strong>
+              <div className="ar-progress" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
+              <span className="xs muted">{r.images.toLocaleString("vi-VN")} ảnh mới · {size(r.bytes)}{r.failed ? ` · ${r.failed} mẫu lỗi` : ""}</span>
+            </>
+          ) : r ? (
+            <span className="small muted">
+              Lần cào gần nhất{scope} {new Date(r.startedAt).toLocaleString("vi-VN")}:{" "}
+              {r.status === "DONE" ? "xong" : r.status === "STOPPED" ? "đã dừng" : "lỗi"} · {r.doneCards}/{r.totalCards} mẫu, {r.images} ảnh mới{r.failed ? `, ${r.failed} mẫu lỗi` : ""}
+              {r.status !== "DONE" && r.error ? ` (${r.error})` : ""}
+            </span>
+          ) : (
+            <span className="small muted">Chưa cào lần nào.</span>
+          )}
+          {error && <span role="alert" className="small" style={{ color: "var(--danger)" }}>{error}</span>}
+        </div>
+        {admin && (running ? (
+          <button type="button" className="btn btn-sm" onClick={() => void stop()} disabled={busy}>Dừng</button>
         ) : (
-          <span className="small muted">Chưa cào lần nào.</span>
-        )}
-        {error && <span role="alert" className="small" style={{ color: "var(--danger)" }}>{error}</span>}
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void start()} disabled={busy || !state || !boards?.length} title="Cào mọi board: lấy thêm mẫu mới, cào bù ảnh còn thiếu. Mẫu đã xoá không lấy lại.">
+            {busy ? "Đang bắt đầu…" : boards && boards.length > 1 ? "Cào tất cả board" : r ? "Cào lại / cập nhật" : "Cào từ Trello"}
+          </button>
+        ))}
       </div>
-      {admin && (running ? (
-        <button type="button" className="btn btn-sm" onClick={() => void stop()} disabled={busy}>Dừng</button>
-      ) : (
-        <button type="button" className="btn btn-primary btn-sm" onClick={() => void start()} disabled={busy || !state} title="Lấy thêm mẫu mới, cào bù ảnh còn thiếu. Mẫu đã xoá không lấy lại.">
-          {busy ? "Đang bắt đầu…" : r ? "Cào lại / cập nhật" : "Cào từ Trello"}
-        </button>
-      ))}
+      {admin && boards && <BoardList boards={boards} running={running} busy={busy} onStart={(id) => void start(id)} onChanged={() => { setTick((x) => x + 1); onProgress(); }} />}
     </div>
   );
 }
 
 function CardDetail({ id, onClose, onDelete }: { id: string; onClose: () => void; onDelete?: () => void }) {
-  const [card, setCard] = useState<(ArchiveCard & { url: string; labels: string[]; images: ArchiveImage[] }) | null>(null);
+  const [card, setCard] = useState<(ArchiveCard & { url: string; labels: string[]; boardName: string | null; images: ArchiveImage[] }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    api<{ card: ArchiveCard & { url: string; labels: string[]; images: ArchiveImage[] } }>(`/board-archive/cards/${encodeURIComponent(id)}`)
+    api<{ card: ArchiveCard & { url: string; labels: string[]; boardName: string | null; images: ArchiveImage[] } }>(`/board-archive/cards/${encodeURIComponent(id)}`)
       .then((r) => alive && setCard(r.card))
       .catch((err) => alive && setError(errText(err, "Không tải được mẫu")));
     return () => {
@@ -165,7 +292,7 @@ function CardDetail({ id, onClose, onDelete }: { id: string; onClose: () => void
         <div className="stack" style={{ gap: 12 }}>
           <p className="small" style={{ overflowWrap: "anywhere" }}>{card.name}</p>
           <p className="xs muted">
-            {card.listName ?? "—"} · {card.images.length} ảnh · {size(card.bytes)}
+            {card.boardName ? `${card.boardName} · ` : ""}{card.listName ?? "—"} · {card.images.length} ảnh · {size(card.bytes)}
             {card.labels.length ? ` · ${card.labels.join(", ")}` : ""}
           </p>
           <ul className="ar-images" aria-label="Ảnh của mẫu">
@@ -198,7 +325,7 @@ function CardDetail({ id, onClose, onDelete }: { id: string; onClose: () => void
 export function ArchiveView() {
   const admin = useUser().role === "ADMIN";
   const [qInput, setQInput] = useState("");
-  const [filter, setFilter] = useState({ q: "", prefix: "", list: "" });
+  const [filter, setFilter] = useState({ q: "", prefix: "", list: "", board: "" });
   const [version, setVersion] = useState(0);
   const key = JSON.stringify({ ...filter, version });
   const [data, setData] = useState<{ key: string; cards: ArchiveCard[]; total: number; page: number; pages: number } | null>(null);
@@ -216,6 +343,7 @@ export function ArchiveView() {
     if (filter.q) p.set("q", filter.q);
     if (filter.prefix) p.set("prefix", filter.prefix);
     if (filter.list) p.set("list", filter.list);
+    if (filter.board) p.set("board", filter.board);
     return p.toString();
   };
 
@@ -303,6 +431,12 @@ export function ArchiveView() {
         }}
       >
         <input className="input" type="search" placeholder="Tìm mã hoặc tên (FMP125, madonna…)" aria-label="Tìm mẫu" value={qInput} onChange={(e) => setQInput(e.target.value)} />
+        {facets?.boards && facets.boards.length > 1 && (
+          <select className="input" aria-label="Board" value={filter.board} onChange={(e) => setF({ board: e.target.value })}>
+            <option value="">Mọi board</option>
+            {facets.boards.map((b) => <option key={b.id} value={b.id}>{b.name} ({b.count})</option>)}
+          </select>
+        )}
         <select className="input" aria-label="Mã" value={filter.prefix} onChange={(e) => setF({ prefix: e.target.value })}>
           <option value="">Mọi mã</option>
           {facets?.prefixes.map((p) => <option key={p.prefix} value={p.prefix}>{p.prefix} ({p.count})</option>)}
@@ -350,8 +484,8 @@ export function ArchiveView() {
         <p className="muted" role="status">Đang tải…</p>
       ) : cards.length === 0 ? (
         <div className="card empty">
-          <div className="title">{filter.q || filter.prefix || filter.list ? "Không có mẫu khớp bộ lọc" : "Kho mẫu Trello trống"}</div>
-          <p className="muted">{admin ? "Bấm “Cào từ Trello” để lấy ảnh các mẫu FMP, SPT, CRT về Macor." : "Admin chưa cào mẫu nào."}</p>
+          <div className="title">{filter.q || filter.prefix || filter.list || filter.board ? "Không có mẫu khớp bộ lọc" : "Kho mẫu Trello trống"}</div>
+          <p className="muted">{admin ? "Thêm board Trello rồi bấm “Cào” để lấy ảnh các mẫu về Macor." : "Admin chưa cào mẫu nào."}</p>
         </div>
       ) : (
         <>

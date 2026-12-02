@@ -586,6 +586,9 @@ model ArchiveCard {
   prefix      String
   name        String
   listName    String?        @map("list_name")
+  /// Board nguồn (mã board trên Trello).
+  boardId     String?        @map("board_id")
+  board       ArchiveBoard?  @relation(fields: [boardId], references: [id], onDelete: SetNull)
   url         String?
   labels      String[]
   coverId     String?        @map("cover_id")
@@ -599,7 +602,24 @@ model ArchiveCard {
 
   @@index([prefix, deletedAt])
   @@index([code])
+  @@index([boardId])
   @@map("archive_cards")
+}
+
+/// Board lưu trữ được cào vào kho mẫu; mỗi board chọn các mã cần lấy.
+model ArchiveBoard {
+  /// Mã board trên Trello.
+  id          String        @id
+  shortLink   String        @unique @map("short_link")
+  name        String
+  url         String
+  /// Tiền tố mã cần cào, ví dụ FMP, SPT.
+  prefixes    String[]
+  createdById String?       @map("created_by_id")
+  createdAt   DateTime      @default(now()) @map("created_at")
+  cards       ArchiveCard[]
+
+  @@map("archive_boards")
 }
 
 model ArchiveImage {
@@ -627,6 +647,8 @@ model ArchiveRun {
   id          String    @id @default(uuid())
   /// RUNNING | DONE | FAILED | STOPPED
   status      String
+  /// Board được cào; null = mọi board.
+  boardId     String?   @map("board_id")
   totalCards  Int       @default(0) @map("total_cards")
   doneCards   Int       @default(0) @map("done_cards")
   images      Int       @default(0)

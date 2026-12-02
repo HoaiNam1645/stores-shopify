@@ -5,7 +5,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 export interface AuditEntry {
   actorId: string | null;
   action: string;
-  targetType: 'user' | 'store' | 'auth' | 'template' | 'keyword' | 'listing_batch' | 'listing' | 'archive_run' | 'archive_card' | 'mockup_scene' | 'mockup_render';
+  targetType: 'user' | 'store' | 'auth' | 'template' | 'keyword' | 'listing_batch' | 'listing' | 'archive_run' | 'archive_card' | 'archive_board' | 'mockup_scene' | 'mockup_render';
   targetId?: string | null;
   meta?: Prisma.InputJsonValue;
 }

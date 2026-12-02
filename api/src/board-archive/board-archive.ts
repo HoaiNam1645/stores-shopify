@@ -38,3 +38,17 @@ export function extOf(a: Pick<RawAttachment, 'mimeType' | 'name'>): string {
 
 export const storageKeyOf = (cardId: string, attId: string, ext: string) => `archive/${cardId}/${attId}.${ext}`;
 export const thumbKeyOf = (cardId: string, attId: string) => `archive/${cardId}/${attId}.thumb.webp`;
+
+/** Link board ("https://trello.com/b/6F18Kip0/ten-board"), shortLink hoặc mã board → mã dùng để gọi API; sai dạng thì null. */
+export function boardRef(input: string): string | null {
+  const s = input.trim();
+  const m = s.match(/^(?:https?:\/\/)?(?:www\.)?trello\.com\/b\/([A-Za-z0-9]{6,32})(?:[/?#].*)?$/i);
+  if (m) return m[1]!;
+  return /^[A-Za-z0-9]{6,32}$/.test(s) ? s : null;
+}
+
+/** "fmp, spt  crt" → ["FMP", "SPT", "CRT"]: chỉ chữ cái, không trùng. */
+export function parsePrefixes(input: string | string[]): string[] {
+  const parts = (Array.isArray(input) ? input : input.split(/[\s,;]+/)).map((p) => p.trim().toUpperCase()).filter(Boolean);
+  return [...new Set(parts)].filter((p) => /^[A-Z]{1,10}$/.test(p));
+}

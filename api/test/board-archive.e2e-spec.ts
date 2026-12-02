@@ -23,8 +23,8 @@ async function user() {
   await createUser(ctx.prisma, { email: 'u@x.com' });
   return loginAs(ctx.app, 'u@x.com');
 }
-const runImport = async (a: Awaited<ReturnType<typeof admin>>) => {
-  await a.post('/api/board-archive/import').expect(201);
+const runImport = async (a: Awaited<ReturnType<typeof admin>>, body: object = {}) => {
+  await a.post('/api/board-archive/import').send(body).expect(201);
   await ctx.app.get(BoardArchiveService).waitImport();
 };
 
@@ -99,5 +99,58 @@ describe('Kho mẫu (board lưu trữ)', () => {
     await runImport(a);
     expect(ctx.board.downloads).toEqual([]);
     expect((await a.get('/api/board-archive/facets').expect(200)).body.totals).toMatchObject({ cards: 0, images: 0 });
+  });
+
+  it('nhiều board: thêm bằng link, mã riêng từng board; cào một board hoặc tất cả; lọc theo board', async () => {
+    const a = await admin();
+    // Board mặc định tự có trong danh sách.
+    const first = (await a.get('/api/board-archive/boards').expect(200)).body;
+    expect(first.boards).toMatchObject([{ id: 'B0', shortLink: 'testboard', name: 'Kho 2021', prefixes: ['FMP', 'SPT', 'CRT'], cards: 0 }]);
+
+    const png = ctx.board.files.values().next().value!;
+    const att = (id: string) => ({ id, name: `${id}.png`, bytes: 1, mimeType: 'image/png', isUpload: true, url: `https://trello.com/1/cards/y/attachments/${id}/download/${id}.png` });
+    ctx.board.others.set('6F18Kip0', {
+      board: { id: 'B1', name: 'Kho 2021 (Fmp-Spt)', shortLink: '6F18Kip0', url: 'https://trello.com/b/6F18Kip0/kho', closed: false },
+      cards: [
+        { id: 'n1', name: 'FMP900 hoa', idList: 'L1', closed: false, idAttachmentCover: null, shortUrl: 'https://trello.com/c/n1', labels: [], attachments: [att('x1')] },
+        { id: 'n2', name: 'SPT12 bóng đá', idList: 'L1', closed: false, idAttachmentCover: null, shortUrl: 'https://trello.com/c/n2', labels: [], attachments: [att('x2')] },
+        { id: 'n3', name: 'CRT5 mèo', idList: 'L1', closed: false, idAttachmentCover: null, shortUrl: 'https://trello.com/c/n3', labels: [], attachments: [att('x3')] },
+      ],
+    });
+    for (const id of ['x1', 'x2', 'x3']) ctx.board.files.set(att(id).url, png);
+
+    const u = await user();
+    await u.post('/api/board-archive/boards').send({ url: 'https://trello.com/b/6F18Kip0', prefixes: 'FMP' }).expect(403);
+    await a.post('/api/board-archive/boards').send({ url: 'https://example.com/b/6F18Kip0', prefixes: 'FMP' }).expect(400);
+    await a.post('/api/board-archive/boards').send({ url: 'https://trello.com/b/6F18Kip0', prefixes: '12, !' }).expect(400);
+    await a.post('/api/board-archive/boards').send({ url: 'https://trello.com/b/nope1234', prefixes: 'FMP' }).expect(400);
+    const added = (await a.post('/api/board-archive/boards').send({ url: 'https://trello.com/b/6F18Kip0/kho-luu-tru', prefixes: 'fmp, spt' }).expect(201)).body.board;
+    expect(added).toMatchObject({ id: 'B1', name: 'Kho 2021 (Fmp-Spt)', prefixes: ['FMP', 'SPT'] });
+    await a.post('/api/board-archive/boards').send({ url: '6F18Kip0', prefixes: 'FMP' }).expect(409);
+
+    // Chỉ board mới: CRT không thuộc mã của board này.
+    await runImport(a, { boardId: 'B1' });
+    expect((await a.get('/api/board-archive/import').expect(200)).body.run).toMatchObject({ status: 'DONE', boardId: 'B1', totalCards: 2 });
+    expect((await a.get('/api/board-archive/cards').expect(200)).body.cards.map((c: { code: string }) => c.code)).toEqual(['FMP900', 'SPT12']);
+    await a.post('/api/board-archive/import').send({ boardId: 'zzz' }).expect(404);
+
+    // Mọi board.
+    await runImport(a);
+    expect((await a.get('/api/board-archive/cards').expect(200)).body.total).toBe(4);
+    expect((await a.get('/api/board-archive/cards?board=B1').expect(200)).body.total).toBe(2);
+    const facets = (await a.get('/api/board-archive/facets').expect(200)).body;
+    expect(facets.boards).toEqual([{ id: 'B0', name: 'Kho 2021', count: 2 }, { id: 'B1', name: 'Kho 2021 (Fmp-Spt)', count: 2 }]);
+    expect((await a.get('/api/board-archive/cards/n1').expect(200)).body.card.boardName).toBe('Kho 2021 (Fmp-Spt)');
+
+    // Sửa mã: thêm CRT rồi cào lại lấy thêm n3.
+    await a.patch('/api/board-archive/boards/B1').send({ prefixes: ['FMP', 'SPT', 'CRT'] }).expect(200);
+    await runImport(a, { boardId: 'B1' });
+    expect((await a.get('/api/board-archive/cards?board=B1').expect(200)).body.total).toBe(3);
+    expect((await a.get('/api/board-archive/boards').expect(200)).body.boards[1]).toMatchObject({ cards: 3, images: 3 });
+
+    // Bỏ board: mẫu vẫn còn.
+    await a.delete('/api/board-archive/boards/B1').expect(200);
+    expect((await a.get('/api/board-archive/boards').expect(200)).body.boards).toHaveLength(1);
+    expect((await a.get('/api/board-archive/cards').expect(200)).body.total).toBe(5);
   });
 });

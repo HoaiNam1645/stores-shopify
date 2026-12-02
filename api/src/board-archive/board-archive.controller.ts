@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, Roles } from '../auth/decorators.js';
@@ -9,7 +9,7 @@ import { BoardArchiveService } from './board-archive.service.js';
 export class BoardArchiveController {
   constructor(private readonly archive: BoardArchiveService) {}
 
-  /** ?q=&prefix=&list=&page= */
+  /** ?q=&prefix=&list=&board=&page= */
   @Get('cards')
   list(@Query() q: Record<string, string>) {
     return this.archive.list(q);
@@ -33,6 +33,30 @@ export class BoardArchiveController {
     return this.archive.removeMany(body, me);
   }
 
+  @Get('boards')
+  boards() {
+    return this.archive.boards();
+  }
+
+  /** Thêm board: { url, prefixes: "FMP, SPT" } */
+  @Post('boards')
+  @Roles('ADMIN')
+  addBoard(@Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.archive.addBoard(body, me);
+  }
+
+  @Patch('boards/:id')
+  @Roles('ADMIN')
+  updateBoard(@Param('id') id: string, @Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.archive.updateBoard(id, body, me);
+  }
+
+  @Delete('boards/:id')
+  @Roles('ADMIN')
+  removeBoard(@Param('id') id: string, @CurrentUser() me: AuthUser) {
+    return this.archive.removeBoard(id, me);
+  }
+
   @Get('import')
   lastRun() {
     return this.archive.lastRun();
@@ -40,8 +64,9 @@ export class BoardArchiveController {
 
   @Post('import')
   @Roles('ADMIN')
-  start(@CurrentUser() me: AuthUser) {
-    return this.archive.startImport(me);
+  /** { boardId? }: một board, bỏ trống = mọi board. */
+  start(@Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.archive.startImport(me, body);
   }
 
   @Post('import/stop')

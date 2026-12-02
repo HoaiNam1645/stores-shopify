@@ -1,21 +1,24 @@
 import sharp from 'sharp';
-import type { RawCard } from '../src/board-archive/board-archive.client.js';
+import { BoardSourceError, type RawBoard, type RawCard } from '../src/board-archive/board-archive.client.js';
 
 /** Board lưu trữ giả: card theo dạng API thật, file ảnh tạo bằng sharp. */
 export class FakeBoardArchive {
+  /** Board mặc định (BOARD_SOURCE_BOARD=testboard). */
   data: RawCard[] = [];
-  cards = async () => this.data;
+  /** Board khác: shortLink → card. */
+  others = new Map<string, { board: RawBoard; cards: RawCard[] }>();
   files = new Map<string, Buffer>();
   downloads: string[] = [];
   failUrls = new Set<string>();
 
   config() {
-    return { key: 'k', token: 't', board: 'b', prefixes: ['FMP', 'SPT', 'CRT'] };
+    return { key: 'k', token: 't', board: 'testboard', prefixes: ['FMP', 'SPT', 'CRT'] };
   }
 
   async reset() {
     this.downloads = [];
     this.failUrls.clear();
+    this.others.clear();
     const png = await sharp({ create: { width: 1200, height: 900, channels: 3, background: '#c33' } }).png().toBuffer();
     const jpg = await sharp({ create: { width: 800, height: 600, channels: 3, background: '#33c' } }).jpeg().toBuffer();
     const att = (id: string, name: string, mimeType: string | null, isUpload = true) => ({ id, name, bytes: 1, mimeType, isUpload, url: `https://trello.com/1/cards/x/attachments/${id}/download/${name}` });
@@ -29,7 +32,23 @@ export class FakeBoardArchive {
     for (const c of this.data) for (const a of c.attachments) this.files.set(a.url, a.mimeType === 'image/png' ? png : a.mimeType === 'image/jpeg' ? jpg : Buffer.from('%PDF'));
   }
 
-  async lists() {
+  private find(ref: string) {
+    if (ref === 'testboard' || ref === 'B0') return { board: { id: 'B0', name: 'Kho 2021', shortLink: 'testboard', url: 'https://trello.com/b/testboard/kho-2021', closed: false }, cards: this.data };
+    const o = [...this.others.values()].find((x) => x.board.shortLink === ref || x.board.id === ref);
+    if (!o) throw new BoardSourceError('Board lưu trữ lỗi 404', 404);
+    return o;
+  }
+
+  async board(ref: string) {
+    return this.find(ref).board;
+  }
+
+  async cards(ref: string) {
+    return this.find(ref).cards;
+  }
+
+  async lists(ref: string) {
+    this.find(ref);
     return new Map([
       ['L1', 'Lịch 2021'],
       ['L2', 'Thể thao'],
