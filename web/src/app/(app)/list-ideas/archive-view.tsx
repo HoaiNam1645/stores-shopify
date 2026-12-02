@@ -14,6 +14,8 @@ interface ArchiveCard {
   imageCount: number;
   bytes: number;
   cover: string | null;
+  /** Đã xác nhận dùng để làm lại mockup. */
+  active: boolean;
 }
 interface ArchiveImage {
   id: string;
@@ -36,6 +38,7 @@ interface Board {
   images: number;
 }
 interface Facets {
+  active?: number;
   boards?: { id: string; name: string; count: number }[];
   prefixes: { prefix: string; count: number }[];
   lists: { name: string; count: number }[];
@@ -269,7 +272,8 @@ function ImportBar({ onProgress }: { onProgress: () => void }) {
   );
 }
 
-function CardDetail({ id, onClose, onDelete }: { id: string; onClose: () => void; onDelete?: () => void }) {
+function CardDetail({ id, onClose, onDelete, onActive }: { id: string; onClose: () => void; onDelete?: () => void; onActive: (ids: string[], active: boolean) => Promise<boolean> }) {
+  const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<(ArchiveCard & { url: string; labels: string[]; boardName: string | null; images: ArchiveImage[] }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -290,7 +294,10 @@ function CardDetail({ id, onClose, onDelete }: { id: string; onClose: () => void
         <p className="muted" role="status">Đang tải…</p>
       ) : (
         <div className="stack" style={{ gap: 12 }}>
-          <p className="small" style={{ overflowWrap: "anywhere" }}>{card.name}</p>
+          <p className="small" style={{ overflowWrap: "anywhere" }}>
+            {card.active && <span className="chip chip-success" style={{ marginRight: 6 }}>✓ Đã xác nhận</span>}
+            {card.name}
+          </p>
           <p className="xs muted">
             {card.boardName ? `${card.boardName} · ` : ""}{card.listName ?? "—"} · {card.images.length} ảnh · {size(card.bytes)}
             {card.labels.length ? ` · ${card.labels.join(", ")}` : ""}
@@ -313,6 +320,18 @@ function CardDetail({ id, onClose, onDelete }: { id: string; onClose: () => void
           <div className="modal-actions">
             <a className="btn" href={card.url} target="_blank" rel="noreferrer noopener">Mở trên Trello ↗</a>
             {onDelete && <button type="button" className="btn btn-danger" onClick={onDelete}>Xoá mẫu</button>}
+            <button
+              type="button"
+              className={card.active ? "btn" : "btn btn-primary"}
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                if (await onActive([card.id], !card.active)) setCard({ ...card, active: !card.active });
+                setBusy(false);
+              }}
+            >
+              {card.active ? "Bỏ xác nhận" : "Xác nhận"}
+            </button>
             <button type="button" className="btn" onClick={onClose}>Đóng</button>
           </div>
         </div>
@@ -325,7 +344,7 @@ function CardDetail({ id, onClose, onDelete }: { id: string; onClose: () => void
 export function ArchiveView() {
   const admin = useUser().role === "ADMIN";
   const [qInput, setQInput] = useState("");
-  const [filter, setFilter] = useState({ q: "", prefix: "", list: "", board: "" });
+  const [filter, setFilter] = useState({ q: "", prefix: "", list: "", board: "", active: "" });
   const [version, setVersion] = useState(0);
   const key = JSON.stringify({ ...filter, version });
   const [data, setData] = useState<{ key: string; cards: ArchiveCard[]; total: number; page: number; pages: number } | null>(null);
@@ -344,6 +363,7 @@ export function ArchiveView() {
     if (filter.prefix) p.set("prefix", filter.prefix);
     if (filter.list) p.set("list", filter.list);
     if (filter.board) p.set("board", filter.board);
+    if (filter.active) p.set("active", filter.active);
     return p.toString();
   };
 
@@ -376,6 +396,21 @@ export function ArchiveView() {
       setError(errText(err, "Không tải thêm được"));
     } finally {
       setMore(false);
+    }
+  }
+
+  /** Xác nhận / bỏ xác nhận; trả true nếu thành công. */
+  async function setActive(ids: string[], active: boolean): Promise<boolean> {
+    setError(null);
+    try {
+      const r = await api<{ updated: number }>("/board-archive/cards/active", { body: { ids, active } });
+      setNotice(active ? `Đã xác nhận ${r.updated.toLocaleString("vi-VN")} mẫu để làm lại mockup.` : `Đã bỏ xác nhận ${r.updated.toLocaleString("vi-VN")} mẫu.`);
+      setSelected(new Set());
+      setVersion((v) => v + 1);
+      return true;
+    } catch (err) {
+      setError(errText(err, "Không cập nhật được"));
+      return false;
     }
   }
 
@@ -441,6 +476,11 @@ export function ArchiveView() {
           <option value="">Mọi mã</option>
           {facets?.prefixes.map((p) => <option key={p.prefix} value={p.prefix}>{p.prefix} ({p.count})</option>)}
         </select>
+        <select className="input" aria-label="Trạng thái" value={filter.active} onChange={(e) => setF({ active: e.target.value })}>
+          <option value="">Mọi trạng thái</option>
+          <option value="1">Đã xác nhận{facets?.active !== undefined ? ` (${facets.active.toLocaleString("vi-VN")})` : ""}</option>
+          <option value="0">Chưa xác nhận</option>
+        </select>
         <select className="input" aria-label="Danh sách" value={filter.list} onChange={(e) => setF({ list: e.target.value })}>
           <option value="">Mọi danh sách</option>
           {facets?.lists.map((l) => <option key={l.name} value={l.name}>{l.name} ({l.count})</option>)}
@@ -474,6 +514,10 @@ export function ArchiveView() {
             <>
               <span className="small">Đã chọn {selected.size.toLocaleString("vi-VN")}</span>
               <button type="button" className="btn btn-sm" onClick={() => setSelected(new Set())}>Bỏ chọn</button>
+              <button type="button" className="btn btn-primary btn-sm" onClick={() => void setActive([...selected], true)}>Xác nhận {selected.size.toLocaleString("vi-VN")} mẫu</button>
+              {cards.some((c) => c.active && selected.has(c.id)) && (
+                <button type="button" className="btn btn-sm" onClick={() => void setActive([...selected], false)}>Bỏ xác nhận</button>
+              )}
               <button type="button" className="btn btn-danger-solid btn-sm" onClick={() => setConfirm([...selected])}>Xoá {selected.size.toLocaleString("vi-VN")} mẫu</button>
             </>
           )}
@@ -484,7 +528,7 @@ export function ArchiveView() {
         <p className="muted" role="status">Đang tải…</p>
       ) : cards.length === 0 ? (
         <div className="card empty">
-          <div className="title">{filter.q || filter.prefix || filter.list || filter.board ? "Không có mẫu khớp bộ lọc" : "Kho mẫu Trello trống"}</div>
+          <div className="title">{filter.q || filter.prefix || filter.list || filter.board || filter.active ? "Không có mẫu khớp bộ lọc" : "Kho mẫu Trello trống"}</div>
           <p className="muted">{admin ? "Thêm board Trello rồi bấm “Cào” để lấy ảnh các mẫu về Macor." : "Admin chưa cào mẫu nào."}</p>
         </div>
       ) : (
@@ -499,7 +543,10 @@ export function ArchiveView() {
                 </button>
                 <input type="checkbox" className="ar-check" aria-label={`Chọn ${c.code}`} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
                 <div className="ar-meta">
-                  <strong className="small">{c.code}</strong>
+                  <strong className="small">
+                    {c.code}
+                    {c.active && <span className="chip chip-success ar-active" title="Đã xác nhận dùng để làm lại mockup">✓ Đã xác nhận</span>}
+                  </strong>
                   <span className="xs muted ar-name" title={c.name}>{c.name}</span>
                   <span className="xs muted">{c.imageCount} ảnh · {size(c.bytes)}</span>
                 </div>
@@ -514,7 +561,7 @@ export function ArchiveView() {
         </>
       )}
 
-      {open && <CardDetail key={open} id={open} onClose={() => setOpen(null)} onDelete={() => setConfirm([open])} />}
+      {open && <CardDetail key={open} id={open} onClose={() => setOpen(null)} onDelete={() => setConfirm([open])} onActive={setActive} />}
       <ConfirmDialog
         open={!!confirm}
         title={confirm && confirm.length > 1 ? `Xoá ${confirm.length.toLocaleString("vi-VN")} mẫu?` : "Xoá mẫu này?"}

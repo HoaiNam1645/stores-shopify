@@ -16,7 +16,9 @@ async function fakeArchive(page: Page) {
     imageCount: 2,
     bytes: 3_000_000,
     cover: `/api/board-archive/images/i${i + 1}?size=thumb`,
+    active: false,
   }));
+  const activations: { ids: string[]; active: boolean }[] = [];
   const deleted: string[][] = [];
   const boards = [{ id: "B0", shortLink: "1KDbW6Ab", name: "KHO LƯU TRỮ 2021", url: "https://trello.com/b/1KDbW6Ab/kho", prefixes: ["FMP", "SPT", "CRT"], cards: 60, images: 120 }];
   const calls: { method: string; path: string; body: unknown }[] = [];
@@ -45,7 +47,13 @@ async function fakeArchive(page: Page) {
     if (p === "/import") return json(route, { run: { id: "r1", status: "DONE", totalCards: 60, doneCards: 60, images: 120, bytes: 1e9, failed: 0, error: null, startedAt: "2026-12-01T01:00:00Z", finishedAt: "2026-12-01T02:00:00Z" }, running: false });
     if (p === "/facets") {
       const by = (k: "FMP" | "SPT") => cards.filter((c) => c.prefix === k).length;
-      return json(route, { boards: [{ id: "B0", name: "KHO LƯU TRỮ 2021", count: 50 }, { id: "B1", name: "KHO LƯU TRỮ 2021 (Fmp-Spt)", count: 10 }], prefixes: [{ prefix: "FMP", count: by("FMP") }, { prefix: "SPT", count: by("SPT") }], lists: [{ name: "Lịch 2021", count: cards.length }], totals: { cards: cards.length, images: cards.length * 2, bytes: cards.length * 3_000_000 } });
+      return json(route, { active: cards.filter((c) => c.active).length, boards: [{ id: "B0", name: "KHO LƯU TRỮ 2021", count: 50 }, { id: "B1", name: "KHO LƯU TRỮ 2021 (Fmp-Spt)", count: 10 }], prefixes: [{ prefix: "FMP", count: by("FMP") }, { prefix: "SPT", count: by("SPT") }], lists: [{ name: "Lịch 2021", count: cards.length }], totals: { cards: cards.length, images: cards.length * 2, bytes: cards.length * 3_000_000 } });
+    }
+    if (p === "/cards/active") {
+      const b = route.request().postDataJSON() as { ids: string[]; active: boolean };
+      activations.push(b);
+      for (const c of cards) if (b.ids.includes(c.id)) c.active = b.active;
+      return json(route, { updated: b.ids.length, active: b.active });
     }
     if (p === "/cards/delete") {
       const ids = (route.request().postDataJSON() as { ids: string[] }).ids;
@@ -58,7 +66,8 @@ async function fakeArchive(page: Page) {
       const prefix = u.searchParams.get("prefix") ?? "";
       calls.push({ method: "GET", path: `/cards?board=${u.searchParams.get("board") ?? ""}`, body: null });
       const page = Number(u.searchParams.get("page") ?? 1);
-      const rows = cards.filter((c) => (!q || c.name.toLowerCase().includes(q)) && (!prefix || c.prefix === prefix));
+      const active = u.searchParams.get("active") ?? "";
+      const rows = cards.filter((c) => (!q || c.name.toLowerCase().includes(q)) && (!prefix || c.prefix === prefix) && (!active || c.active === (active === "1")));
       return json(route, { cards: rows.slice((page - 1) * 48, page * 48), total: rows.length, page, pages: Math.max(1, Math.ceil(rows.length / 48)) });
     }
     const m = p.match(/^\/cards\/(.+)$/);
@@ -69,7 +78,7 @@ async function fakeArchive(page: Page) {
     }
     return route.fallback();
   });
-  return { deleted, calls };
+  return { deleted, calls, activations };
 }
 
 test("tab Trello: lọc, xem, xoá một, xoá hàng loạt", async ({ page }) => {
@@ -180,4 +189,33 @@ test.describe("người dùng thường", () => {
     await grid.getByRole("button", { name: "Xem FMP3", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "FMP3" }).getByRole("button", { name: "Xoá mẫu" })).toBeVisible();
   });
+});
+
+test("tab Trello: xác nhận mẫu để làm lại mockup, lọc đã xác nhận, bỏ xác nhận", async ({ page }) => {
+  const api = await fakeArchive(page);
+  await page.goto("/list-ideas?source=archive");
+  await hideDevOverlay(page);
+  const grid = page.getByRole("list", { name: "Mẫu Trello" });
+  await expect(grid.getByRole("listitem")).toHaveCount(48);
+  await page.getByLabel("Chọn FMP1", { exact: true }).check();
+  await page.getByLabel("Chọn FMP2", { exact: true }).check();
+  await page.getByRole("button", { name: "Xác nhận 2 mẫu" }).click();
+  await expect(page.getByText("Đã xác nhận 2 mẫu để làm lại mockup.")).toBeVisible();
+  expect(api.activations).toEqual([{ ids: ["c1", "c2"], active: true }]);
+  await expect(grid.getByRole("listitem").filter({ hasText: "Đã xác nhận" })).toHaveCount(2);
+
+  await page.getByLabel("Trạng thái").selectOption("1");
+  await expect(grid.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByLabel("Trạng thái").locator("option:checked")).toHaveText("Đã xác nhận (2)");
+
+  // Bỏ xác nhận từ chi tiết mẫu.
+  await grid.getByRole("button", { name: "Xem FMP1", exact: true }).click();
+  const detail = page.getByRole("dialog", { name: "FMP1" });
+  await detail.getByRole("button", { name: "Bỏ xác nhận" }).click();
+  await expect(detail.getByRole("button", { name: "Xác nhận", exact: true })).toBeVisible();
+  expect(api.activations[1]).toEqual({ ids: ["c1"], active: false });
+  await detail.getByRole("button", { name: "Đóng" }).click();
+  await expect(grid.getByRole("listitem")).toHaveCount(1);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
 });

@@ -152,4 +152,26 @@ describe('Kho mẫu (board lưu trữ)', () => {
     expect((await a.get('/api/board-archive/boards').expect(200)).body.boards).toHaveLength(1);
     expect((await a.get('/api/board-archive/cards').expect(200)).body.total).toBe(5);
   });
+
+  it('xác nhận mẫu để làm lại mockup: mọi người dùng; lọc đã / chưa xác nhận; bỏ xác nhận', async () => {
+    const a = await admin();
+    await runImport(a);
+    const u = await user();
+    await u.post('/api/board-archive/cards/active').send({ ids: [] }).expect(400);
+    await u.post('/api/board-archive/cards/active').send({ ids: ['nope'] }).expect(404);
+    expect((await u.post('/api/board-archive/cards/active').send({ ids: ['c1', 'nope'] }).expect(200)).body).toEqual({ updated: 1, active: true });
+
+    const on = (await u.get('/api/board-archive/cards?active=1').expect(200)).body;
+    expect(on.cards.map((c: { code: string; active: boolean }) => [c.code, c.active])).toEqual([['FMP125', true]]);
+    expect((await u.get('/api/board-archive/cards?active=0').expect(200)).body.cards.map((c: { code: string }) => c.code)).toEqual(['SPT7']);
+    expect((await u.get('/api/board-archive/facets').expect(200)).body.active).toBe(1);
+    expect((await u.get('/api/board-archive/cards/c1').expect(200)).body.card.active).toBe(true);
+
+    await u.post('/api/board-archive/cards/active').send({ ids: ['c1'], active: false }).expect(200);
+    expect((await u.get('/api/board-archive/cards?active=1').expect(200)).body.total).toBe(0);
+    // Cào lại không đổi trạng thái đã xác nhận.
+    await u.post('/api/board-archive/cards/active').send({ ids: ['c2'] }).expect(200);
+    await runImport(a);
+    expect((await u.get('/api/board-archive/cards?active=1').expect(200)).body.total).toBe(1);
+  });
 });

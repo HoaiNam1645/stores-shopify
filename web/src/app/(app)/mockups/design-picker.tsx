@@ -12,6 +12,7 @@ interface ArchiveCard {
   name: string;
   imageCount: number;
   cover: string | null;
+  active?: boolean;
 }
 interface ArchiveImage {
   id: string;
@@ -60,6 +61,7 @@ function Tile({ item: d, selected, onToggle, badge }: { item: DesignRef; selecte
 function ArchiveTab({ picked, toggle, setMany }: { picked: Map<string, DesignRef>; toggle: (d: DesignRef) => void; setMany: (ds: DesignRef[], on: boolean) => void }) {
   const [q, setQ] = useState("");
   const [query, setQuery] = useState("");
+  const [onlyActive, setOnlyActive] = useState(false);
   const [cards, setCards] = useState<ArchiveCard[] | null>(null);
   const [page, setPage] = useState({ page: 1, pages: 1 });
   const [open, setOpen] = useState<{ card: ArchiveCard; images: ArchiveImage[] | null } | null>(null);
@@ -67,7 +69,7 @@ function ArchiveTab({ picked, toggle, setMany }: { picked: Map<string, DesignRef
 
   useEffect(() => {
     let alive = true;
-    api<{ cards: ArchiveCard[]; page: number; pages: number }>(`/board-archive/cards?q=${encodeURIComponent(query)}&page=${page.page}`)
+    api<{ cards: ArchiveCard[]; page: number; pages: number }>(`/board-archive/cards?q=${encodeURIComponent(query)}&active=${onlyActive ? "1" : ""}&page=${page.page}`)
       .then((r) => {
         if (!alive) return;
         setCards((prev) => (r.page > 1 && prev ? [...prev, ...r.cards] : r.cards));
@@ -77,7 +79,7 @@ function ArchiveTab({ picked, toggle, setMany }: { picked: Map<string, DesignRef
     return () => {
       alive = false;
     };
-  }, [query, page.page]);
+  }, [query, onlyActive, page.page]);
 
   async function openCard(card: ArchiveCard) {
     setOpen({ card, images: null });
@@ -132,6 +134,18 @@ function ArchiveTab({ picked, toggle, setMany }: { picked: Map<string, DesignRef
       >
         <input className="input" style={{ flex: "1 1 200px", width: "auto" }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Mã hoặc tên mẫu, ví dụ FMP125" aria-label="Tìm mẫu Trello" />
         <button type="submit" className="btn">Tìm</button>
+        <label className="row small" style={{ gap: 6 }}>
+          <input
+            type="checkbox"
+            checked={onlyActive}
+            onChange={(e) => {
+              setCards(null);
+              setOnlyActive(e.target.checked);
+              setPage({ page: 1, pages: 1 });
+            }}
+          />
+          Chỉ mẫu đã xác nhận
+        </label>
       </form>
       {error && <div className="alert alert-danger">{error}</div>}
       {!cards ? (

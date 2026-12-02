@@ -597,6 +597,9 @@ model ArchiveCard {
   coverId     String?        @map("cover_id")
   imageCount  Int            @default(0) @map("image_count")
   bytes       BigInt         @default(0)
+  /// Đã xác nhận dùng để làm lại mockup (null = chưa).
+  activeAt    DateTime?      @map("active_at")
+  activeById  String?        @map("active_by_id")
   /// Đã xoá trong Macor: giữ lại để lần cào sau không lấy lại.
   deletedAt   DateTime?      @map("deleted_at")
   importedAt  DateTime       @default(now()) @map("imported_at")
@@ -606,6 +609,7 @@ model ArchiveCard {
   @@index([prefix, deletedAt])
   @@index([code])
   @@index([boardId])
+  @@index([activeAt])
   @@map("archive_cards")
 }
 

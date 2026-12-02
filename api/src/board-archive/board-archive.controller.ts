@@ -9,7 +9,7 @@ import { BoardArchiveService } from './board-archive.service.js';
 export class BoardArchiveController {
   constructor(private readonly archive: BoardArchiveService) {}
 
-  /** ?q=&prefix=&list=&board=&page= */
+  /** ?q=&prefix=&list=&board=&active=1|0&page= */
   @Get('cards')
   list(@Query() q: Record<string, string>) {
     return this.archive.list(q);
@@ -23,6 +23,13 @@ export class BoardArchiveController {
   @Get('cards/:id')
   detail(@Param('id') id: string) {
     return this.archive.detail(id);
+  }
+
+  /** Xác nhận mẫu dùng để làm lại mockup: { ids: [...], active: true | false } */
+  @Post('cards/active')
+  @HttpCode(200)
+  setActive(@Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.archive.setActive(body, me);
   }
 
   /** Xoá một hoặc nhiều mẫu: { ids: [...] } */
