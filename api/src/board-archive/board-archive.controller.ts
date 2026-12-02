@@ -4,7 +4,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, Roles } from '../auth/decorators.js';
 import { BoardArchiveService } from './board-archive.service.js';
 
-/** Kho mẫu cũ (tab Trello của List Ideas): xem cho mọi người dùng; cào và xoá chỉ Admin. */
+/** Kho mẫu cũ (tab Trello của List Ideas): xem, chọn và xoá mẫu cho mọi người dùng; quản lý board và cào chỉ Admin. */
 @Controller('board-archive')
 export class BoardArchiveController {
   constructor(private readonly archive: BoardArchiveService) {}
@@ -28,7 +28,6 @@ export class BoardArchiveController {
   /** Xoá một hoặc nhiều mẫu: { ids: [...] } */
   @Post('cards/delete')
   @HttpCode(200)
-  @Roles('ADMIN')
   remove(@Body() body: unknown, @CurrentUser() me: AuthUser) {
     return this.archive.removeMany(body, me);
   }

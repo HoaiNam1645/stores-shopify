@@ -321,7 +321,7 @@ function CardDetail({ id, onClose, onDelete }: { id: string; onClose: () => void
   );
 }
 
-/** Tab Trello: kho mẫu lịch cũ (chỉ ảnh) để làm lại mockup. Xem: mọi người dùng; cào và xoá: Admin. */
+/** Tab Trello: kho mẫu lịch cũ (chỉ ảnh) để làm lại mockup. Xem, chọn, xoá mẫu: mọi người dùng; quản lý board và cào: Admin. */
 export function ArchiveView() {
   const admin = useUser().role === "ADMIN";
   const [qInput, setQInput] = useState("");
@@ -451,7 +451,7 @@ export function ArchiveView() {
       {notice && <div role="status" className="alert alert-success">{notice}</div>}
       {error && <div role="alert" className="alert alert-danger">{error}</div>}
 
-      {admin && cards.length > 0 && (
+      {cards.length > 0 && (
         <div className="ar-bulk">
           <label className="row small" style={{ gap: 6 }}>
             <input
@@ -497,9 +497,7 @@ export function ArchiveView() {
                   {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
                   {c.cover ? <img src={c.cover} alt="" loading="lazy" /> : <span className="xs muted">Không có ảnh bìa</span>}
                 </button>
-                {admin && (
-                  <input type="checkbox" className="ar-check" aria-label={`Chọn ${c.code}`} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
-                )}
+                <input type="checkbox" className="ar-check" aria-label={`Chọn ${c.code}`} checked={selected.has(c.id)} onChange={() => toggle(c.id)} />
                 <div className="ar-meta">
                   <strong className="small">{c.code}</strong>
                   <span className="xs muted ar-name" title={c.name}>{c.name}</span>
@@ -516,7 +514,7 @@ export function ArchiveView() {
         </>
       )}
 
-      {open && <CardDetail key={open} id={open} onClose={() => setOpen(null)} onDelete={admin ? () => setConfirm([open]) : undefined} />}
+      {open && <CardDetail key={open} id={open} onClose={() => setOpen(null)} onDelete={() => setConfirm([open])} />}
       <ConfirmDialog
         open={!!confirm}
         title={confirm && confirm.length > 1 ? `Xoá ${confirm.length.toLocaleString("vi-VN")} mẫu?` : "Xoá mẫu này?"}

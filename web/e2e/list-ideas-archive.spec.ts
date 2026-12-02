@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
-import { ADMIN_STATE, expectNoHorizontalOverflow, hideDevOverlay } from "./helpers";
+import { ADMIN_STATE, expectNoHorizontalOverflow, hideDevOverlay, USER_STATE } from "./helpers";
 
 /** List Ideas · tab Trello: kho mẫu (API giả lập bằng route): lọc, xem ảnh, xoá một và xoá hàng loạt. */
 test.use({ storageState: ADMIN_STATE });
@@ -159,4 +159,25 @@ test("tab Trello: thêm board bằng link, sửa mã, cào một board, lọc th
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow(page);
   await page.screenshot({ path: "test-results/archive-boards.png", fullPage: true });
+});
+
+test.describe("người dùng thường", () => {
+  test.use({ storageState: USER_STATE });
+  test("chọn và xoá mẫu được; không thấy quản lý board, không cào", async ({ page }) => {
+    const api = await fakeArchive(page);
+    await page.goto("/list-ideas?source=archive");
+    await hideDevOverlay(page);
+    const grid = page.getByRole("list", { name: "Mẫu Trello" });
+    await expect(grid.getByRole("listitem")).toHaveCount(48);
+    await expect(page.getByRole("region", { name: "Board Trello" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Cào/ })).toHaveCount(0);
+    await page.getByLabel("Chọn FMP1", { exact: true }).check();
+    await page.getByLabel("Chọn FMP2", { exact: true }).check();
+    await page.getByRole("button", { name: "Xoá 2 mẫu" }).click();
+    await page.getByRole("dialog", { name: "Xoá 2 mẫu?" }).getByRole("button", { name: "Xoá" }).click();
+    await expect(page.getByText("Đã xoá 2 mẫu.")).toBeVisible();
+    expect(api.deleted).toEqual([["c1", "c2"]]);
+    await grid.getByRole("button", { name: "Xem FMP3", exact: true }).click();
+    await expect(page.getByRole("dialog", { name: "FMP3" }).getByRole("button", { name: "Xoá mẫu" })).toBeVisible();
+  });
 });

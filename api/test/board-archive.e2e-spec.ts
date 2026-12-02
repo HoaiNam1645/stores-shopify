@@ -74,12 +74,11 @@ describe('Kho mẫu (board lưu trữ)', () => {
     expect((await a.get('/api/board-archive/cards/c2').expect(200)).body.card.imageCount).toBe(1);
   });
 
-  it('xoá và xoá hàng loạt: xoá file, không cào lại; chỉ Admin', async () => {
+  it('xoá và xoá hàng loạt: xoá file, không cào lại; người dùng thường cũng xoá được, chỉ Admin cào', async () => {
     const a = await admin();
     await runImport(a);
     const u = await user();
     expect((await u.get('/api/board-archive/cards').expect(200)).body.total).toBe(2);
-    await u.post('/api/board-archive/cards/delete').send({ ids: ['c1'] }).expect(403);
     await u.post('/api/board-archive/import').expect(403);
 
     const img = await ctx.prisma.archiveImage.findUniqueOrThrow({ where: { id: 'a2' } });
@@ -87,7 +86,7 @@ describe('Kho mẫu (board lưu trữ)', () => {
     expect(await storage.exists(img.storageKey)).toBe(true);
 
     await a.post('/api/board-archive/cards/delete').send({ ids: [] }).expect(400);
-    expect((await a.post('/api/board-archive/cards/delete').send({ ids: ['c1', 'c2', 'nope'] }).expect(200)).body).toEqual({ deleted: 2 });
+    expect((await u.post('/api/board-archive/cards/delete').send({ ids: ['c1', 'c2', 'nope'] }).expect(200)).body).toEqual({ deleted: 2 });
     expect(await storage.exists(img.storageKey)).toBe(false);
     expect(await storage.exists(img.thumbKey!)).toBe(false);
     expect((await a.get('/api/board-archive/cards').expect(200)).body.total).toBe(0);
