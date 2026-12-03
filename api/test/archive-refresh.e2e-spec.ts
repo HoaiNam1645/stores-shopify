@@ -1,0 +1,111 @@
+import { ArchiveRefreshService } from '../src/board-archive/archive-refresh.service.js';
+import { BoardArchiveService } from '../src/board-archive/board-archive.service.js';
+import { StorageService } from '../src/uploads/storage.service.js';
+import { createTestApp, createUser, loginAs, resetDb, type TestContext } from './helpers.js';
+
+let ctx: TestContext;
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+});
+afterAll(async () => {
+  await ctx.app.close();
+});
+beforeEach(async () => {
+  await resetDb(ctx.prisma);
+  await ctx.board.reset();
+  ctx.ai.reset();
+});
+
+/** Admin cào kho mẫu; trả phiên người dùng thường. */
+async function setup() {
+  await createUser(ctx.prisma, { email: 'a@x.com', role: 'ADMIN' });
+  const a = await loginAs(ctx.app, 'a@x.com');
+  await a.post('/api/board-archive/import').send({}).expect(201);
+  await ctx.app.get(BoardArchiveService).waitImport();
+  await createUser(ctx.prisma, { email: 'u@x.com' });
+  return loginAs(ctx.app, 'u@x.com');
+}
+const idle = () => ctx.app.get(ArchiveRefreshService).waitIdle();
+
+describe('Làm mới mẫu Trello bằng AI', () => {
+  it('đổi năm: chạy nền trên ảnh bìa, giữ tỉ lệ; duyệt giữ / bỏ; lọc mẫu đã làm mới', async () => {
+    const u = await setup();
+    expect((await u.get('/api/board-archive/refresh/summary').expect(200)).body).toMatchObject({ configured: true, counts: { queued: 0, pending: 0 } });
+
+    await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'year' }).expect(400);
+    await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'custom' }).expect(400);
+    await u.post('/api/board-archive/refresh').send({ ids: ['nope'], mode: 'year', year: 2027 }).expect(404);
+    const r = (await u.post('/api/board-archive/refresh').send({ ids: ['c1', 'c2', 'nope'], mode: 'year', year: 2027, note: 'chữ năm màu vàng' }).expect(201)).body;
+    expect(r).toEqual({ queued: 2, skipped: 0 });
+    // Đang có bản chờ / chạy: bỏ qua.
+    expect((await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean' }).expect(201)).body).toEqual({ queued: 0, skipped: 1 });
+    await idle();
+
+    expect(ctx.ai.calls).toHaveLength(2);
+    const c1 = ctx.ai.calls.find((c) => c.size.startsWith('2'))!; // ảnh bìa c1 là 1200×900 → 4:3
+    expect(c1.size).toBe('2208x1648');
+    expect(c1.prompt).toContain('2027');
+    expect(c1.prompt).toContain('chữ năm màu vàng');
+
+    const pending = (await u.get('/api/board-archive/refresh?state=pending').expect(200)).body;
+    expect(pending.total).toBe(2);
+    const item = pending.items.find((i: { code: string }) => i.code === 'FMP125');
+    expect(item).toMatchObject({ status: 'DONE', mode: 'year', year: 2027, kept: null, source: '/api/board-archive/images/a2?size=thumb', width: 2208, height: 1648 });
+    const full = await u.get(item.resultFull).expect(200);
+    expect(full.headers['content-type']).toBe('image/png');
+    expect((await u.get(item.result).expect(200)).headers['content-type']).toBe('image/webp');
+
+    const other = pending.items.find((i: { code: string }) => i.code === 'SPT7');
+    await u.post('/api/board-archive/refresh/decide').send({ ids: [item.id], kept: true }).expect(200);
+    await u.post('/api/board-archive/refresh/decide').send({ ids: [other.id], kept: false }).expect(200);
+    expect((await u.get('/api/board-archive/refresh/summary').expect(200)).body.counts).toMatchObject({ pending: 0, kept: 1, rejected: 1 });
+
+    const done = (await u.get('/api/board-archive/cards?refreshed=1').expect(200)).body;
+    expect(done.cards.map((c: { code: string; refreshed: string }) => [c.code, c.refreshed])).toEqual([['FMP125', `/api/board-archive/refresh/images/${item.id}?size=thumb`]]);
+    expect((await u.get('/api/board-archive/cards?refreshed=0').expect(200)).body.cards.map((c: { code: string }) => c.code)).toEqual(['SPT7']);
+    expect((await u.get('/api/board-archive/facets').expect(200)).body.refreshed).toBe(1);
+    expect((await u.get('/api/board-archive/cards/c1').expect(200)).body.card.refreshes).toHaveLength(1);
+  });
+
+  it('lỗi thì làm lại kèm ghi chú; giữ bản mới thì bản giữ cũ chuyển thành bỏ; huỷ bản chờ; xoá mẫu xoá luôn ảnh', async () => {
+    const u = await setup();
+    ctx.ai.failNext = 'rate limit';
+    await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean' }).expect(201);
+    await idle();
+    const failed = (await u.get('/api/board-archive/refresh?state=failed').expect(200)).body.items[0];
+    expect(failed.error).toContain('rate limit');
+
+    const again = (await u.post(`/api/board-archive/refresh/${failed.id}/retry`).send({ note: 'giữ nền giấy' }).expect(201)).body.item;
+    await u.post(`/api/board-archive/refresh/${failed.id}/retry`).send({}).expect(400); // đang có bản chờ
+    await idle();
+    expect(ctx.ai.calls.at(-1)!.prompt).toContain('giữ nền giấy');
+    expect(ctx.ai.calls.at(-1)!.prompt).toContain('Remove every date-related element');
+    await u.post('/api/board-archive/refresh/decide').send({ ids: [again.id], kept: true }).expect(200);
+
+    // Làm lại bản đã giữ rồi giữ bản mới: chỉ một bản được giữ.
+    const third = (await u.post(`/api/board-archive/refresh/${again.id}/retry`).send({}).expect(201)).body.item;
+    await idle();
+    await u.post('/api/board-archive/refresh/decide').send({ ids: [third.id], kept: true }).expect(200);
+    const kept = (await u.get('/api/board-archive/refresh?state=kept').expect(200)).body.items;
+    expect(kept.map((i: { id: string }) => i.id)).toEqual([third.id]);
+
+    // Huỷ bản còn chờ: AI tắt nên không chạy.
+    ctx.ai.configured = false;
+    await u.post('/api/board-archive/refresh').send({ ids: ['c2'], mode: 'clean' }).expect(503);
+    ctx.ai.configured = true;
+    const svc = ctx.app.get(ArchiveRefreshService);
+    await ctx.prisma.archiveRefresh.create({ data: { cardId: 'c2', sourceId: 'b1', status: 'QUEUED', mode: 'clean', prompt: 'x' } });
+    const q = (await u.get('/api/board-archive/refresh?state=queue').expect(200)).body.items;
+    expect((await u.post('/api/board-archive/refresh/cancel').send({ ids: q.map((i: { id: string }) => i.id) }).expect(200)).body).toEqual({ cancelled: 1 });
+    await svc.waitIdle();
+
+    const row = await ctx.prisma.archiveRefresh.findUniqueOrThrow({ where: { id: third.id } });
+    const storage = ctx.app.get(StorageService);
+    expect(await storage.exists(row.storageKey!)).toBe(true);
+    await u.post('/api/board-archive/cards/delete').send({ ids: ['c1'] }).expect(200);
+    expect(await storage.exists(row.storageKey!)).toBe(false);
+    expect(await ctx.prisma.archiveRefresh.count({ where: { cardId: 'c1' } })).toBe(0);
+    await u.get(`/api/board-archive/refresh/images/${third.id}`).expect(404);
+  });
+});

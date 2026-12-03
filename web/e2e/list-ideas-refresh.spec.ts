@@ -1,0 +1,78 @@
+import { expect, test, type Route } from "@playwright/test";
+import { ADMIN_STATE, expectNoHorizontalOverflow, hideDevOverlay } from "./helpers";
+
+/** Tab Trello · Làm mới bằng AI (API giả lập bằng route): gửi yêu cầu đổi năm, duyệt giữ / bỏ, làm lại kèm ghi chú. */
+test.use({ storageState: ADMIN_STATE });
+
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm lại", async ({ page }) => {
+  const cards = [1, 2, 3].map((i) => ({ id: `c${i}`, code: `FMP${i}`, prefix: "FMP", name: `FMP${i}-lich`, listName: "Lịch 2021", imageCount: 1, bytes: 1000, cover: `/api/board-archive/images/i${i}?size=thumb`, active: true, refreshed: null as string | null }));
+  const item = (i: number, over: object = {}) => ({ id: `r${i}`, cardId: `c${i}`, code: `FMP${i}`, name: `FMP${i}-lich`, status: "DONE", mode: "year", year: 2027, note: null, error: null, kept: null, width: 1024, height: 768, createdAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:01:00Z", source: `/api/board-archive/images/i${i}?size=thumb`, sourceFull: `/api/board-archive/images/i${i}`, result: `/api/board-archive/refresh/images/r${i}?size=thumb`, resultFull: `/api/board-archive/refresh/images/r${i}`, ...over });
+  let items: ReturnType<typeof item>[] = [];
+  const posts: { path: string; body: unknown }[] = [];
+  const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("**/api/board-archive/**", async (route) => {
+    const req = route.request();
+    const p = new URL(req.url()).pathname.replace("/api/board-archive", "");
+    if (req.method() === "POST") posts.push({ path: p, body: req.postDataJSON() });
+    if (p.startsWith("/images/") || p.startsWith("/refresh/images/")) return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
+    if (p === "/boards") return json(route, { configured: true, boards: [] });
+    if (p === "/import") return json(route, { run: null, running: false });
+    if (p === "/facets") return json(route, { prefixes: [{ prefix: "FMP", count: 3 }], lists: [], boards: [], active: 3, refreshed: 0, totals: { cards: 3, images: 3, bytes: 3000 } });
+    if (p === "/cards") return json(route, { cards, total: 3, page: 1, pages: 1 });
+    const counts = { queued: 0, running: 0, pending: items.filter((i) => i.kept === null).length, kept: items.filter((i) => i.kept === true).length, rejected: items.filter((i) => i.kept === false).length, failed: 0 };
+    if (p === "/refresh/summary") return json(route, { configured: true, model: "m", defaultYear: 2027, counts });
+    if (p === "/refresh" && req.method() === "POST") {
+      const b = req.postDataJSON() as { ids: string[] };
+      items = b.ids.map((id) => item(Number(id.slice(1))));
+      return json(route, { queued: b.ids.length, skipped: 0 }, 201);
+    }
+    if (p === "/refresh") {
+      const state = new URL(req.url()).searchParams.get("state");
+      const shown = items.filter((i) => (state === "pending" ? i.kept === null : state === "kept" ? i.kept === true : state === "rejected" ? i.kept === false : state === "" || !state));
+      return json(route, { items: shown, total: shown.length, page: 1, pages: 1 });
+    }
+    if (p === "/refresh/decide") {
+      const b = req.postDataJSON() as { ids: string[]; kept: boolean };
+      items = items.map((i) => (b.ids.includes(i.id) ? { ...i, kept: b.kept } : i));
+      return json(route, { updated: b.ids.length, kept: b.kept });
+    }
+    if (p.endsWith("/retry")) {
+      items = items.map((i) => (p.includes(i.id) ? { ...i, kept: false } : i));
+      items.push(item(9, { cardId: "c2", code: "FMP2", status: "QUEUED", result: null, resultFull: null, note: "số năm to hơn" }));
+      return json(route, { item: items.at(-1) }, 201);
+    }
+    return json(route, { message: "not mocked" }, 404);
+  });
+
+  await page.goto("/list-ideas?source=archive");
+  await hideDevOverlay(page);
+  await page.getByRole("checkbox", { name: "Chọn FMP1" }).check();
+  await page.getByRole("checkbox", { name: "Chọn FMP2" }).check();
+  await page.getByRole("button", { name: "Làm mới 2 mẫu bằng AI" }).click();
+  const dlg = page.getByRole("dialog");
+  await expect(dlg.getByRole("textbox", { name: "Năm mới" })).toHaveValue("2027");
+  await dlg.getByLabel("Ghi chú thêm (tuỳ chọn)").fill("giữ font gốc");
+  await dlg.getByRole("button", { name: "Làm mới 2 mẫu" }).click();
+  expect(posts.find((x) => x.path === "/refresh")!.body).toEqual({ ids: ["c1", "c2"], mode: "year", year: 2027, note: "giữ font gốc" });
+
+  await expect(page).toHaveURL(/view=refresh/);
+  await expect(page.getByRole("tab", { name: /Chờ duyệt/ })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "So sánh FMP1" }).click();
+  await expect(page.getByRole("img", { name: "FMP1 mới" })).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Giữ" }).click();
+  await expect(page.getByText("Đã giữ 1 bản làm mới.")).toBeVisible();
+  expect(posts.at(-1)).toEqual({ path: "/refresh/decide", body: { ids: ["r1"], kept: true } });
+
+  await page.getByRole("button", { name: "Làm lại FMP2" }).click();
+  await page.getByLabel("Ghi chú cho AI").fill("số năm to hơn");
+  await page.getByRole("dialog").getByRole("button", { name: "Làm lại" }).click();
+  await expect(page.getByText("Đã gửi làm lại FMP2.")).toBeVisible();
+  expect(posts.at(-1)).toEqual({ path: "/refresh/r2/retry", body: { note: "số năm to hơn" } });
+
+  await page.getByRole("tab", { name: /Đã giữ/ }).click();
+  await expect(page.getByRole("button", { name: "So sánh FMP1" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoHorizontalOverflow(page);
+});

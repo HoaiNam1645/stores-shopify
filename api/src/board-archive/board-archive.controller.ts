@@ -2,14 +2,18 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query, Res
 import type { Response } from 'express';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, Roles } from '../auth/decorators.js';
+import { ArchiveRefreshService } from './archive-refresh.service.js';
 import { BoardArchiveService } from './board-archive.service.js';
 
 /** Kho mẫu cũ (tab Trello của List Ideas): xem, chọn và xoá mẫu cho mọi người dùng; quản lý board và cào chỉ Admin. */
 @Controller('board-archive')
 export class BoardArchiveController {
-  constructor(private readonly archive: BoardArchiveService) {}
+  constructor(
+    private readonly archive: BoardArchiveService,
+    private readonly refresh: ArchiveRefreshService,
+  ) {}
 
-  /** ?q=&prefix=&list=&board=&active=1|0&page= */
+  /** ?q=&prefix=&list=&board=&active=1|0&refreshed=1|0&page= */
   @Get('cards')
   list(@Query() q: Record<string, string>) {
     return this.archive.list(q);
@@ -86,6 +90,55 @@ export class BoardArchiveController {
   @Get('images/:id')
   async image(@Param('id') id: string, @Query('size') size: string | undefined, @Res() res: Response) {
     const f = await this.archive.image(id, size === 'thumb');
+    res.setHeader('Content-Type', f.mimeType);
+    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(f.name)}`);
+    res.send(f.body);
+  }
+
+  // ------------------------------------------------------------------ làm mới bằng AI (mọi người dùng)
+
+  @Get('refresh/summary')
+  refreshSummary() {
+    return this.refresh.summary();
+  }
+
+  /** ?state=queue|pending|kept|rejected|failed&q=&page= */
+  @Get('refresh')
+  refreshList(@Query() q: Record<string, string>) {
+    return this.refresh.list(q);
+  }
+
+  /** Làm mới ảnh bìa các mẫu: { ids, mode: year|clean|custom, year?, note? } */
+  @Post('refresh')
+  refreshCreate(@Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.refresh.create(body, me);
+  }
+
+  /** Giữ / bỏ: { ids, kept } */
+  @Post('refresh/decide')
+  @HttpCode(200)
+  refreshDecide(@Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.refresh.decide(body, me);
+  }
+
+  /** Huỷ bản còn chờ: { ids } */
+  @Post('refresh/cancel')
+  @HttpCode(200)
+  refreshCancel(@Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.refresh.cancel(body, me);
+  }
+
+  /** Làm lại: { note? } */
+  @Post('refresh/:id/retry')
+  refreshRetry(@Param('id') id: string, @Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.refresh.retry(id, body, me);
+  }
+
+  @Get('refresh/images/:id')
+  async refreshImage(@Param('id') id: string, @Query('size') size: string | undefined, @Res() res: Response) {
+    const f = await this.refresh.image(id, size === 'thumb');
     res.setHeader('Content-Type', f.mimeType);
     res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
     res.setHeader('X-Content-Type-Options', 'nosniff');

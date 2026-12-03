@@ -23,6 +23,8 @@ export interface AppEnv {
   /** Kho ảnh mẫu từ board lưu trữ (Trello, chỉ đọc). null = chưa cấu hình. */
   /** Khoá đọc board lưu trữ; board/prefixes: board mặc định (thêm vào danh sách khi danh sách còn trống). */
   boardSource: { key: string; token: string; board: string | null; prefixes: string[] } | null;
+  /** AI sửa ảnh (OpenAI Images) để làm mới mẫu. null = chưa cấu hình (tính năng tắt). */
+  aiImage: { key: string; baseUrl: string; model: string; quality: string; concurrency: number } | null;
   /** DigitalOcean Spaces (S3) cho ảnh. null = lưu ổ đĩa (uploadDir). */
   spaces: { endpoint: string; region: string; bucket: string; accessKeyId: string; secretAccessKey: string; prefix: string } | null;
 }
@@ -91,6 +93,15 @@ export function loadEnv(): AppEnv {
             prefixes: (process.env.BOARD_SOURCE_PREFIXES ?? 'FMP,SPT,CRT').split(',').map((p) => p.trim().toUpperCase()).filter(Boolean),
           }
         : null,
+    aiImage: process.env.OPENAI_API_KEY
+      ? {
+          key: process.env.OPENAI_API_KEY,
+          baseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, ''),
+          model: process.env.OPENAI_IMAGE_MODEL || 'gpt-image-2.6-sunburst',
+          quality: process.env.OPENAI_IMAGE_QUALITY || 'high',
+          concurrency: Math.min(8, Math.max(1, Number(process.env.OPENAI_IMAGE_CONCURRENCY ?? 2))),
+        }
+      : null,
     spaces: spacesFromEnv(),
   };
 }

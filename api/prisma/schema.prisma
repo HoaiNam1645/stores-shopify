@@ -605,6 +605,7 @@ model ArchiveCard {
   importedAt  DateTime       @default(now()) @map("imported_at")
   updatedAt   DateTime       @updatedAt @map("updated_at")
   images      ArchiveImage[]
+  refreshes   ArchiveRefresh[]
 
   @@index([prefix, deletedAt])
   @@index([code])
@@ -647,6 +648,40 @@ model ArchiveImage {
 
   @@index([cardId, position])
   @@map("archive_images")
+}
+
+/// Bản làm mới một ảnh mẫu bằng AI sửa ảnh (đổi năm, xoá ngày tháng…). Chạy nền theo hàng đợi, người dùng duyệt giữ / bỏ.
+model ArchiveRefresh {
+  id          String      @id @default(uuid())
+  cardId      String      @map("card_id")
+  card        ArchiveCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  /// Ảnh gốc (ArchiveImage.id).
+  sourceId    String      @map("source_id")
+  /// QUEUED | RUNNING | DONE | FAILED
+  status      String
+  /// year | clean | custom
+  mode        String
+  year        Int?
+  note        String?
+  prompt      String
+  model       String?
+  storageKey  String?     @map("storage_key")
+  thumbKey    String?     @map("thumb_key")
+  width       Int?
+  height      Int?
+  bytes       Int?
+  error       String?
+  /// null = chưa duyệt, true = giữ, false = bỏ.
+  kept        Boolean?
+  decidedAt   DateTime?   @map("decided_at")
+  createdById String?     @map("created_by_id")
+  createdAt   DateTime    @default(now()) @map("created_at")
+  startedAt   DateTime?   @map("started_at")
+  finishedAt  DateTime?   @map("finished_at")
+
+  @@index([cardId, createdAt])
+  @@index([status, createdAt])
+  @@map("archive_refreshes")
 }
 
 /// Một lần cào kho mẫu (chạy nền).

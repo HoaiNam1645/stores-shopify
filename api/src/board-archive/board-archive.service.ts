@@ -8,6 +8,7 @@ import { APP_ENV, type AppEnv } from '../common/env.js';
 import { parseOrThrow } from '../common/zod.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../uploads/storage.service.js';
+import { ArchiveRefreshService } from './archive-refresh.service.js';
 import { BoardArchiveClient, BoardSourceError, type RawCard } from './board-archive.client.js';
 import { boardRef, cardCode, cardImages, extOf, parsePrefixes, storageKeyOf, thumbKeyOf } from './board-archive.js';
 
@@ -23,6 +24,8 @@ const listSchema = z.object({
   board: z.string().trim().max(64).default(''),
   /** 1 = chỉ mẫu đã xác nhận, 0 = chỉ mẫu chưa xác nhận. */
   active: z.enum(['', '0', '1']).default(''),
+  /** 1 = đã có bản làm mới được giữ, 0 = chưa. */
+  refreshed: z.enum(['', '0', '1']).default(''),
   page: z.coerce.number().int().min(1).max(1000).default(1),
 });
 
@@ -59,6 +62,7 @@ export class BoardArchiveService implements OnApplicationBootstrap {
     private readonly client: BoardArchiveClient,
     private readonly storage: StorageService,
     private readonly audit: AuditService,
+    private readonly refresh: ArchiveRefreshService,
     @Inject(APP_ENV) private readonly env: AppEnv,
   ) {}
 
@@ -278,6 +282,8 @@ export class BoardArchiveService implements OnApplicationBootstrap {
     if (f.board) and.push({ boardId: f.board });
     if (f.active === '1') and.push({ activeAt: { not: null } });
     if (f.active === '0') and.push({ activeAt: null });
+    if (f.refreshed === '1') and.push({ refreshes: { some: { kept: true } } });
+    if (f.refreshed === '0') and.push({ refreshes: { none: { kept: true } } });
     if (f.q) and.push({ OR: [{ code: { contains: f.q, mode: 'insensitive' } }, { name: { contains: f.q, mode: 'insensitive' } }] });
     return { AND: and };
   }
@@ -286,13 +292,19 @@ export class BoardArchiveService implements OnApplicationBootstrap {
     const f = parseOrThrow(listSchema, query);
     const where = this.where(f);
     const [rows, total] = await Promise.all([
-      this.prisma.archiveCard.findMany({ where, orderBy: [{ prefix: 'asc' }, { code: 'asc' }], skip: (f.page - 1) * PAGE, take: PAGE }),
+      this.prisma.archiveCard.findMany({
+        where,
+        include: { refreshes: { where: { kept: true }, select: { id: true }, take: 1 } },
+        orderBy: [{ prefix: 'asc' }, { code: 'asc' }],
+        skip: (f.page - 1) * PAGE,
+        take: PAGE,
+      }),
       this.prisma.archiveCard.count({ where }),
     ]);
     const covers = await this.prisma.archiveImage.findMany({ where: { id: { in: rows.map((r) => r.coverId).filter((x): x is string => !!x) } }, select: { id: true } });
     const ok = new Set(covers.map((c) => c.id));
     return {
-      cards: rows.map((c) => ({ id: c.id, code: c.code, prefix: c.prefix, name: c.name, listName: c.listName, boardId: c.boardId, active: !!c.activeAt, imageCount: c.imageCount, bytes: Number(c.bytes), cover: c.coverId && ok.has(c.coverId) ? imgUrl(c.coverId, true) : null })),
+      cards: rows.map((c) => ({ id: c.id, code: c.code, prefix: c.prefix, name: c.name, listName: c.listName, boardId: c.boardId, active: !!c.activeAt, refreshed: c.refreshes[0] ? `/api/board-archive/refresh/images/${c.refreshes[0].id}?size=thumb` : null, imageCount: c.imageCount, bytes: Number(c.bytes), cover: c.coverId && ok.has(c.coverId) ? imgUrl(c.coverId, true) : null })),
       total,
       page: f.page,
       pages: Math.max(1, Math.ceil(total / PAGE)),
@@ -302,13 +314,14 @@ export class BoardArchiveService implements OnApplicationBootstrap {
   /** Tổng quan và bộ lọc: theo tiền tố, theo list. */
   async facets() {
     const live = { deletedAt: null };
-    const [byPrefix, byList, sum, byBoard, boards, active] = await Promise.all([
+    const [byPrefix, byList, sum, byBoard, boards, active, refreshed] = await Promise.all([
       this.prisma.archiveCard.groupBy({ by: ['prefix'], where: live, _count: { _all: true }, orderBy: { prefix: 'asc' } }),
       this.prisma.archiveCard.groupBy({ by: ['listName'], where: live, _count: { _all: true }, orderBy: { listName: 'asc' } }),
       this.prisma.archiveCard.aggregate({ where: live, _count: { _all: true }, _sum: { imageCount: true, bytes: true } }),
       this.prisma.archiveCard.groupBy({ by: ['boardId'], where: live, _count: { _all: true } }),
       this.prisma.archiveBoard.findMany({ select: { id: true, name: true }, orderBy: { createdAt: 'asc' } }),
       this.prisma.archiveCard.count({ where: { ...live, activeAt: { not: null } } }),
+      this.prisma.archiveCard.count({ where: { ...live, refreshes: { some: { kept: true } } } }),
     ]);
     const boardCount = new Map(byBoard.map((b) => [b.boardId, b._count._all]));
     return {
@@ -316,6 +329,7 @@ export class BoardArchiveService implements OnApplicationBootstrap {
       boards: boards.map((b) => ({ id: b.id, name: b.name, count: boardCount.get(b.id) ?? 0 })).filter((b) => b.count > 0),
       lists: byList.filter((l) => l.listName).map((l) => ({ name: l.listName!, count: l._count._all })),
       active,
+      refreshed,
       totals: { cards: sum._count._all, images: sum._sum.imageCount ?? 0, bytes: Number(sum._sum.bytes ?? 0n) },
     };
   }
@@ -339,6 +353,7 @@ export class BoardArchiveService implements OnApplicationBootstrap {
         bytes: Number(c.bytes),
         importedAt: c.importedAt,
         images: c.images.map((i) => ({ id: i.id, name: i.name, mimeType: i.mimeType, bytes: i.bytes, width: i.width, height: i.height, isCover: i.isCover, url: imgUrl(i.id), thumbUrl: imgUrl(i.id, !!i.thumbKey) })),
+        refreshes: await this.refresh.ofCard(c.id),
       },
     };
   }
@@ -359,6 +374,7 @@ export class BoardArchiveService implements OnApplicationBootstrap {
     if (!cards.length) throw new NotFoundException('Không tìm thấy mẫu');
     const keys = cards.flatMap((c) => c.images.flatMap((i) => [i.storageKey, i.thumbKey].filter((k): k is string => !!k)));
     for (let i = 0; i < keys.length; i += 500) await this.storage.delete(keys.slice(i, i + 500));
+    await this.refresh.removeForCards(cards.map((c) => c.id));
     await this.prisma.$transaction([
       this.prisma.archiveImage.deleteMany({ where: { cardId: { in: cards.map((c) => c.id) } } }),
       this.prisma.archiveCard.updateMany({ where: { id: { in: cards.map((c) => c.id) } }, data: { deletedAt: new Date(), imageCount: 0, bytes: 0n, coverId: null } }),

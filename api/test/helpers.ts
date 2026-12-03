@@ -16,6 +16,8 @@ import { FelineIdeasClient } from '../src/ideas/feline-ideas.client.js';
 import { ListIdeasClient } from '../src/list-ideas/list-ideas.client.js';
 import { FakeListIdeas } from './fake-list-ideas.js';
 import { FakeBoardArchive } from './fake-board-archive.js';
+import { FakeAiImage } from './fake-ai-image.js';
+import { AiImageClient } from '../src/board-archive/ai-image.client.js';
 import { BoardArchiveClient } from '../src/board-archive/board-archive.client.js';
 import { FakeCatalog } from './fake-catalog.js';
 import { FakeFeline, felineClientFrom } from './fake-feline.js';
@@ -80,6 +82,7 @@ export interface TestContext {
   images: FakeImages;
   listIdeas: FakeListIdeas;
   board: FakeBoardArchive;
+  ai: FakeAiImage;
 }
 
 export async function createTestApp(): Promise<TestContext> {
@@ -92,6 +95,7 @@ export async function createTestApp(): Promise<TestContext> {
   listIdeas.reset();
   const board = new FakeBoardArchive();
   await board.reset();
+  const ai = new FakeAiImage();
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(ShopifyClient)
     .useValue(shopify)
@@ -109,15 +113,17 @@ export async function createTestApp(): Promise<TestContext> {
     .useValue(listIdeas)
     .overrideProvider(BoardArchiveClient)
     .useValue(board)
+    .overrideProvider(AiImageClient)
+    .useValue(ai)
     .compile();
   const app = moduleRef.createNestApplication({ logger: false });
   setupApp(app);
   await app.init();
-  return { app, prisma: app.get(PrismaService), shopify, catalog, ql, feline, images, listIdeas, board };
+  return { app, prisma: app.get(PrismaService), shopify, catalog, ql, feline, images, listIdeas, board, ai };
 }
 
 export async function resetDb(prisma: PrismaService): Promise<void> {
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE mockup_renders, mockup_designs, mockup_scenes, archive_images, archive_cards, archive_boards, archive_runs, list_idea_crawl_items, list_idea_crawls, list_idea_products, list_idea_shops, audit_logs, listing_batch_items, listing_batches, idea_images, idea_products, idea_stores, idea_sync_runs, analytics_daily, analytics_breakdowns, fx_rates, listing_targets, listings, uploads, banned_keywords, templates, stores, users RESTART IDENTITY CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE mockup_renders, mockup_designs, mockup_scenes, archive_refreshes, archive_images, archive_cards, archive_boards, archive_runs, list_idea_crawl_items, list_idea_crawls, list_idea_products, list_idea_shops, audit_logs, listing_batch_items, listing_batches, idea_images, idea_products, idea_stores, idea_sync_runs, analytics_daily, analytics_breakdowns, fx_rates, listing_targets, listings, uploads, banned_keywords, templates, stores, users RESTART IDENTITY CASCADE');
 }
 
 export async function createUser(

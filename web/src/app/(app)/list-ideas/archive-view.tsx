@@ -1,9 +1,11 @@
 "use client";
 
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog, Modal } from "@/components/dialogs";
 import { useUser } from "@/components/user-context";
 import { api, ApiError } from "@/lib/api";
+import { modeText, RefreshDialog, RefreshView, type RefreshItem, type RefreshSummary } from "./refresh-view";
 
 interface ArchiveCard {
   id: string;
@@ -16,6 +18,8 @@ interface ArchiveCard {
   cover: string | null;
   /** Đã xác nhận dùng để làm lại mockup. */
   active: boolean;
+  /** Ảnh nhỏ của bản làm mới đang giữ (null = chưa làm mới). */
+  refreshed?: string | null;
 }
 interface ArchiveImage {
   id: string;
@@ -39,6 +43,7 @@ interface Board {
 }
 interface Facets {
   active?: number;
+  refreshed?: number;
   boards?: { id: string; name: string; count: number }[];
   prefixes: { prefix: string; count: number }[];
   lists: { name: string; count: number }[];
@@ -272,13 +277,15 @@ function ImportBar({ onProgress }: { onProgress: () => void }) {
   );
 }
 
-function CardDetail({ id, onClose, onDelete, onActive }: { id: string; onClose: () => void; onDelete?: () => void; onActive: (ids: string[], active: boolean) => Promise<boolean> }) {
+type CardFull = ArchiveCard & { url: string; labels: string[]; boardName: string | null; images: ArchiveImage[]; refreshes?: RefreshItem[] };
+
+function CardDetail({ id, onClose, onDelete, onActive, onRefresh }: { id: string; onClose: () => void; onDelete?: () => void; onActive: (ids: string[], active: boolean) => Promise<boolean>; onRefresh: () => void }) {
   const [busy, setBusy] = useState(false);
-  const [card, setCard] = useState<(ArchiveCard & { url: string; labels: string[]; boardName: string | null; images: ArchiveImage[] }) | null>(null);
+  const [card, setCard] = useState<CardFull | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let alive = true;
-    api<{ card: ArchiveCard & { url: string; labels: string[]; boardName: string | null; images: ArchiveImage[] } }>(`/board-archive/cards/${encodeURIComponent(id)}`)
+    api<{ card: CardFull }>(`/board-archive/cards/${encodeURIComponent(id)}`)
       .then((r) => alive && setCard(r.card))
       .catch((err) => alive && setError(errText(err, "Không tải được mẫu")));
     return () => {
@@ -296,6 +303,7 @@ function CardDetail({ id, onClose, onDelete, onActive }: { id: string; onClose: 
         <div className="stack" style={{ gap: 12 }}>
           <p className="small" style={{ overflowWrap: "anywhere" }}>
             {card.active && <span className="chip chip-success" style={{ marginRight: 6 }}>✓ Đã xác nhận</span>}
+            {card.refreshed && <span className="chip chip-info" style={{ marginRight: 6 }}>✨ Đã làm mới</span>}
             {card.name}
           </p>
           <p className="xs muted">
@@ -317,8 +325,32 @@ function CardDetail({ id, onClose, onDelete, onActive }: { id: string; onClose: 
               </li>
             ))}
           </ul>
+          {!!card.refreshes?.length && (
+            <>
+              <strong className="small">Bản làm mới bằng AI ({card.refreshes.length})</strong>
+              <ul className="ar-images" aria-label="Bản làm mới">
+                {card.refreshes.map((r) => (
+                  <li key={r.id}>
+                    {r.resultFull ? (
+                      <a href={r.resultFull} target="_blank" rel="noreferrer" title="Mở ảnh mới">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
+                        <img src={r.result ?? r.resultFull} alt={`${card.code} ${modeText(r)}`} loading="lazy" />
+                      </a>
+                    ) : (
+                      <span className="rf-empty xs muted">{r.status === "FAILED" ? "Lỗi" : "Đang chờ AI…"}</span>
+                    )}
+                    <span className="xs">
+                      {r.kept === true ? <span className="chip chip-success" style={{ marginRight: 4 }}>✓ Đã giữ</span> : r.kept === false ? <span className="chip chip-neutral" style={{ marginRight: 4 }}>Đã bỏ</span> : r.status === "DONE" ? <span className="chip chip-warning" style={{ marginRight: 4 }}>Chờ duyệt</span> : null}
+                      {modeText(r)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <div className="modal-actions">
             <a className="btn" href={card.url} target="_blank" rel="noreferrer noopener">Mở trên Trello ↗</a>
+            <button type="button" className="btn" onClick={onRefresh}>Làm mới bằng AI</button>
             {onDelete && <button type="button" className="btn btn-danger" onClick={onDelete}>Xoá mẫu</button>}
             <button
               type="button"
@@ -342,9 +374,34 @@ function CardDetail({ id, onClose, onDelete, onActive }: { id: string; onClose: 
 
 /** Tab Trello: kho mẫu lịch cũ (chỉ ảnh) để làm lại mockup. Xem, chọn, xoá mẫu: mọi người dùng; quản lý board và cào: Admin. */
 export function ArchiveView() {
+  const router = useRouter();
+  const params = useSearchParams();
+  const view = params.get("view") === "refresh" ? "refresh" : "cards";
+  const [pending, setPending] = useState<number | null>(null);
+  useEffect(() => {
+    api<RefreshSummary>("/board-archive/refresh/summary")
+      .then((s) => setPending(s.counts.pending))
+      .catch(() => undefined);
+  }, [view]);
+  const go = (v: "cards" | "refresh") => router.replace(`/list-ideas?source=archive${v === "refresh" ? "&view=refresh" : ""}`);
+  return (
+    <div className="stack" style={{ gap: 14 }}>
+      <div className="seg" role="tablist" aria-label="Kho mẫu Trello">
+        <button type="button" role="tab" aria-selected={view === "cards"} className={view === "cards" ? "seg-on" : ""} onClick={() => go("cards")}>Kho mẫu</button>
+        <button type="button" role="tab" aria-selected={view === "refresh"} className={view === "refresh" ? "seg-on" : ""} onClick={() => go("refresh")}>
+          Làm mới bằng AI{pending ? <span className="tab-count">{pending.toLocaleString("vi-VN")} chờ duyệt</span> : null}
+        </button>
+      </div>
+      {view === "refresh" ? <RefreshView /> : <ArchiveGrid onQueued={() => go("refresh")} />}
+    </div>
+  );
+}
+
+function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
   const admin = useUser().role === "ADMIN";
   const [qInput, setQInput] = useState("");
-  const [filter, setFilter] = useState({ q: "", prefix: "", list: "", board: "", active: "" });
+  const [filter, setFilter] = useState({ q: "", prefix: "", list: "", board: "", active: "", refreshed: "" });
+  const [refresh, setRefresh] = useState<string[] | null>(null);
   const [version, setVersion] = useState(0);
   const key = JSON.stringify({ ...filter, version });
   const [data, setData] = useState<{ key: string; cards: ArchiveCard[]; total: number; page: number; pages: number } | null>(null);
@@ -364,6 +421,7 @@ export function ArchiveView() {
     if (filter.list) p.set("list", filter.list);
     if (filter.board) p.set("board", filter.board);
     if (filter.active) p.set("active", filter.active);
+    if (filter.refreshed) p.set("refreshed", filter.refreshed);
     return p.toString();
   };
 
@@ -481,6 +539,11 @@ export function ArchiveView() {
           <option value="1">Đã xác nhận{facets?.active !== undefined ? ` (${facets.active.toLocaleString("vi-VN")})` : ""}</option>
           <option value="0">Chưa xác nhận</option>
         </select>
+        <select className="input" aria-label="Làm mới" value={filter.refreshed} onChange={(e) => setF({ refreshed: e.target.value })}>
+          <option value="">Làm mới: tất cả</option>
+          <option value="1">Đã làm mới{facets?.refreshed !== undefined ? ` (${facets.refreshed.toLocaleString("vi-VN")})` : ""}</option>
+          <option value="0">Chưa làm mới</option>
+        </select>
         <select className="input" aria-label="Danh sách" value={filter.list} onChange={(e) => setF({ list: e.target.value })}>
           <option value="">Mọi danh sách</option>
           {facets?.lists.map((l) => <option key={l.name} value={l.name}>{l.name} ({l.count})</option>)}
@@ -518,6 +581,7 @@ export function ArchiveView() {
               {cards.some((c) => c.active && selected.has(c.id)) && (
                 <button type="button" className="btn btn-sm" onClick={() => void setActive([...selected], false)}>Bỏ xác nhận</button>
               )}
+              <button type="button" className="btn btn-sm" onClick={() => setRefresh([...selected])}>Làm mới {selected.size.toLocaleString("vi-VN")} mẫu bằng AI</button>
               <button type="button" className="btn btn-danger-solid btn-sm" onClick={() => setConfirm([...selected])}>Xoá {selected.size.toLocaleString("vi-VN")} mẫu</button>
             </>
           )}
@@ -528,7 +592,7 @@ export function ArchiveView() {
         <p className="muted" role="status">Đang tải…</p>
       ) : cards.length === 0 ? (
         <div className="card empty">
-          <div className="title">{filter.q || filter.prefix || filter.list || filter.board || filter.active ? "Không có mẫu khớp bộ lọc" : "Kho mẫu Trello trống"}</div>
+          <div className="title">{filter.q || filter.prefix || filter.list || filter.board || filter.active || filter.refreshed ? "Không có mẫu khớp bộ lọc" : "Kho mẫu Trello trống"}</div>
           <p className="muted">{admin ? "Thêm board Trello rồi bấm “Cào” để lấy ảnh các mẫu về Macor." : "Admin chưa cào mẫu nào."}</p>
         </div>
       ) : (
@@ -546,6 +610,7 @@ export function ArchiveView() {
                   <strong className="small">
                     {c.code}
                     {c.active && <span className="chip chip-success ar-active" title="Đã xác nhận dùng để làm lại mockup">✓ Đã xác nhận</span>}
+                    {c.refreshed && <span className="chip chip-info ar-active" title="Đã có bản làm mới bằng AI được giữ">✨ Đã làm mới</span>}
                   </strong>
                   <span className="xs muted ar-name" title={c.name}>{c.name}</span>
                   <span className="xs muted">{c.imageCount} ảnh · {size(c.bytes)}</span>
@@ -561,7 +626,18 @@ export function ArchiveView() {
         </>
       )}
 
-      {open && <CardDetail key={open} id={open} onClose={() => setOpen(null)} onDelete={() => setConfirm([open])} onActive={setActive} />}
+      {open && <CardDetail key={open} id={open} onClose={() => setOpen(null)} onDelete={() => setConfirm([open])} onActive={setActive} onRefresh={() => setRefresh([open])} />}
+      <RefreshDialog
+        ids={refresh}
+        onClose={() => setRefresh(null)}
+        onDone={(queued, skipped) => {
+          setRefresh(null);
+          setOpen(null);
+          setSelected(new Set());
+          setNotice(`Đã gửi ${queued.toLocaleString("vi-VN")} mẫu cho AI làm mới${skipped ? ` (bỏ qua ${skipped.toLocaleString("vi-VN")} mẫu đang làm hoặc không có ảnh bìa)` : ""}.`);
+          if (queued) onQueued();
+        }}
+      />
       <ConfirmDialog
         open={!!confirm}
         title={confirm && confirm.length > 1 ? `Xoá ${confirm.length.toLocaleString("vi-VN")} mẫu?` : "Xoá mẫu này?"}
