@@ -277,8 +277,11 @@ export class ListingsService {
     const input = parseOrThrow(listingInputSchema, body);
     const src = await this.source(input.templateId, null, actor);
     if (input.source) {
-      const idea = await this.prisma.ideaProduct.findUnique({ where: { storeId_productId: { storeId: input.source.storeId, productId: input.source.productId } }, select: { productId: true } });
-      if (!idea) throw new BadRequestException(['Không tìm thấy sản phẩm gốc ở Ideas (thử đồng bộ lại)']);
+      const found =
+        input.source.platform === 'LIST_IDEAS'
+          ? await this.prisma.listIdeaProduct.findUnique({ where: { listingId: input.source.productId }, select: { listingId: true } })
+          : await this.prisma.ideaProduct.findUnique({ where: { storeId_productId: { storeId: input.source.storeId, productId: input.source.productId } }, select: { productId: true } });
+      if (!found) throw new BadRequestException([input.source.platform === 'LIST_IDEAS' ? 'Không tìm thấy sản phẩm gốc ở List Ideas' : 'Không tìm thấy sản phẩm gốc ở Ideas (thử đồng bộ lại)']);
     }
     const stores = await this.selectedStores(input.storeIds, actor);
     await this.uploads.assertUsable(input.images.map((i) => i.uploadId), actor);

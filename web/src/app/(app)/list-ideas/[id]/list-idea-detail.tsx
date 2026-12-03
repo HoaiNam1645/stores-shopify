@@ -64,7 +64,10 @@ export function ListIdeaDetailView() {
           <h1 className="idea-h1">{d.title}</h1>
           <p className="sub">{d.shopName ?? "—"} · mã {d.listingId}</p>
         </div>
-        {d.url && <a className="btn" href={d.url} target="_blank" rel="noreferrer noopener">Mở trang gốc ↗</a>}
+        <div className="row" style={{ gap: 8 }}>
+          {d.url && <a className="btn" href={d.url} target="_blank" rel="noreferrer noopener">Mở trang gốc ↗</a>}
+          <Link className="btn btn-primary" href={`/publish?idea=0:${d.listingId}`}>Đăng lên Shopify</Link>
+        </div>
       </div>
 
       <div className="idea-top">

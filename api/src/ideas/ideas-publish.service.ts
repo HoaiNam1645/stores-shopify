@@ -11,6 +11,7 @@ import { MAX_IMAGES } from '../listings/listing-input.js';
 import { IdeaImageFetcher } from './idea-images.fetcher.js';
 import { cleanIdeaTitle, DEFAULT_COMPARE, imageKey, matchTemplate, NO_RULE, planImages, priceWithRule } from './idea-publish.js';
 import { IdeasService } from './ideas.service.js';
+import { platformOf } from './list-idea-source.js';
 import { suggestTemplate, type SuggestTemplate, type TemplateSuggestion } from './template-suggest.js';
 
 export const priceRuleSchema = z
@@ -93,7 +94,7 @@ export class IdeasPublishService {
     if (!keys.length) return map;
     const visible = await this.visibleTargets(actor);
     const rows = await this.prisma.listing.findMany({
-      where: { sourcePlatform: 'TIKTOK', OR: keys.map((k) => ({ sourceStoreId: k.storeId, sourceProductId: k.productId })), targets: { some: visible } },
+      where: { OR: keys.map((k) => ({ sourcePlatform: platformOf(k.storeId), sourceStoreId: k.storeId, sourceProductId: k.productId })), targets: { some: visible } },
       select: { sourceStoreId: true, sourceProductId: true, createdAt: true, targets: { where: visible, select: { storeName: true, status: true, shopStatus: true } } },
     });
     for (const r of rows) {
@@ -117,7 +118,7 @@ export class IdeasPublishService {
     const visible = await this.visibleTargets(actor);
     const rows = await this.prisma.listing.findMany({
       where: {
-        sourcePlatform: 'TIKTOK',
+        sourcePlatform: platformOf(storeId),
         sourceStoreId: storeId,
         sourceProductId: productId,
         targets: { some: { AND: [visible, { OR: [{ shopStatus: null }, { shopStatus: { not: 'DELETED' } }] }] } },
@@ -158,10 +159,10 @@ export class IdeasPublishService {
         if (cached) return { upload: uploadView(await this.uploads.createFromStored(cached, name, actor)), tiktokValue: img.tiktokValue };
         const buf = await this.fetcher.fetch(img.url);
         const u = await this.uploads.createFromBuffer(buf, name, actor, { reuseOwn: true });
-        await this.prisma.ideaImage.upsert({
-          where: { urlKey },
-          create: { urlKey, sha256: u.sha256, storageKey: u.storageKey, mimeType: u.mimeType, size: u.size, width: u.width, height: u.height },
-          update: {},
+        // Hai lượt chuẩn bị cùng lúc (hai tab, bấm lại) có thể cùng ghi một ảnh: đã có thì bỏ qua.
+        await this.prisma.ideaImage.createMany({
+          data: [{ urlKey, sha256: u.sha256, storageKey: u.storageKey, mimeType: u.mimeType, size: u.size, width: u.width, height: u.height }],
+          skipDuplicates: true,
         });
         return { upload: uploadView(u), tiktokValue: img.tiktokValue };
       } catch (err) {
@@ -173,9 +174,9 @@ export class IdeasPublishService {
     const images = results.filter((r): r is NonNullable<typeof r> => r !== null);
     const warnings = [...failures];
     if (skipped) warnings.push(`Sản phẩm có ${planned.length + skipped} ảnh, chỉ lấy ${MAX_IMAGES} ảnh đầu`);
-    if (!images.length && planned.length) warnings.push('Không tải được ảnh nào từ TikTok; bấm “Làm mới từ TikTok” ở trang chi tiết rồi thử lại, hoặc tự tải ảnh lên');
+    if (!images.length && planned.length) warnings.push('Không tải được ảnh nào từ sản phẩm gốc; làm mới sản phẩm rồi thử lại, hoặc tự tải ảnh lên');
     return {
-      source: { platform: 'TIKTOK' as const, storeId, productId },
+      source: { platform: platformOf(storeId), storeId, productId },
       idea: {
         storeName: p.storeName,
         title: p.title,

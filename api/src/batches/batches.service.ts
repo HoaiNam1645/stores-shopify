@@ -8,6 +8,7 @@ import { cleanIdeaTitle, planImages } from '../ideas/idea-publish.js';
 import { IdeasPublishService, priceRuleSchema, priceSourceSchema } from '../ideas/ideas-publish.service.js';
 import type { PriceRule } from '../ideas/idea-publish.js';
 import { IdeasService } from '../ideas/ideas.service.js';
+import { LIST_IDEAS_STORE, platformOf } from '../ideas/list-idea-source.js';
 import { listingInputSchema, MAX_IMAGES, type ListingInput } from '../listings/listing-input.js';
 import { ListingsService, targetView } from '../listings/listings.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -29,7 +30,7 @@ const title = z.string().trim().min(1, 'Nhập tên sản phẩm').max(255, 'Tê
 
 const reviewSchema = z.object({
   ...settings,
-  storeId: z.number().int().positive(),
+  storeId: z.number().int().min(0),
   productId: z.string().trim().min(1).max(64),
   /** Tên đã sửa ở bảng xem lại; trống = tên TikTok đã làm sạch. */
   title: title.optional(),
@@ -40,7 +41,7 @@ const createSchema = z.object({
   items: z
     .array(
       z.object({
-        storeId: z.number().int().positive(),
+        storeId: z.number().int().min(0),
         productId: z.string().trim().min(1).max(64),
         title,
         /** Template của sản phẩm này (đã xem lại); trống = template chung của lô. */
@@ -112,7 +113,7 @@ export class BatchesService {
       variants: m.variants,
       images: list.map((i) => ({ uploadId: i.uploadId, alt: '', ...(i.tiktokValue && m.imageOptions[i.tiktokValue] ? m.imageOptions[i.tiktokValue] : {}) })),
       descriptionHtml: cfg.descriptionSource === 'TIKTOK' ? d.descriptionHtml || null : null,
-      source: { platform: 'TIKTOK', storeId: idea.storeId, productId: idea.productId },
+      source: { platform: platformOf(idea.storeId), storeId: idea.storeId, productId: idea.productId },
     });
     return { input, detail: d, match: m, imageCount: planned.length };
   }
@@ -192,13 +193,19 @@ export class BatchesService {
     const stores = await this.listings.assertStores(b.storeIds, actor);
     const keys = b.items.map((i) => `${i.storeId}:${i.productId}`);
     if (new Set(keys).size !== keys.length) throw new BadRequestException(['Có sản phẩm bị chọn hai lần']);
-    const rows = await this.prisma.ideaProduct.findMany({
-      where: { OR: b.items.map((i) => ({ storeId: i.storeId, productId: i.productId })) },
-      select: { storeId: true, productId: true, image: true },
-    });
+    const tiktok = b.items.filter((i) => i.storeId !== LIST_IDEAS_STORE);
+    const listIds = b.items.filter((i) => i.storeId === LIST_IDEAS_STORE).map((i) => i.productId);
+    const rows = [
+      ...(tiktok.length
+        ? await this.prisma.ideaProduct.findMany({ where: { OR: tiktok.map((i) => ({ storeId: i.storeId, productId: i.productId })) }, select: { storeId: true, productId: true, image: true } })
+        : []),
+      ...(listIds.length
+        ? (await this.prisma.listIdeaProduct.findMany({ where: { listingId: { in: listIds } }, select: { listingId: true, image: true } })).map((r) => ({ storeId: LIST_IDEAS_STORE, productId: r.listingId, image: r.image }))
+        : []),
+    ];
     const byKey = new Map(rows.map((r) => [`${r.storeId}:${r.productId}`, r]));
     const missing = keys.filter((k) => !byKey.has(k));
-    if (missing.length) throw new BadRequestException([`${missing.length} sản phẩm không còn trong Ideas (thử đồng bộ lại)`]);
+    if (missing.length) throw new BadRequestException([`${missing.length} sản phẩm không còn trong Ideas / List Ideas (thử đồng bộ lại)`]);
 
     const single = tpls.length === 1 ? tpls[0]! : null;
     const batch = await this.prisma.listingBatch.create({

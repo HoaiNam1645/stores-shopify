@@ -7,7 +7,7 @@ import { DataTable, type Column } from "@/components/data-table";
 import { api, ApiError } from "@/lib/api";
 import type { BatchSettings, BatchView, ReviewRow } from "@/lib/batches";
 import { CONFIDENCE, NO_RULE } from "@/lib/ideas";
-import { ideaKey, MAX_BATCH, useIdeaSelection, type SelectedIdea } from "@/lib/idea-selection";
+import { ideaHref, ideaKey, MAX_BATCH, useIdeaSelection, type SelectedIdea } from "@/lib/idea-selection";
 import { priceRange, type PublishStatus } from "@/lib/listing-types";
 import { PriceSourceControl } from "../price-source";
 import type { Store } from "@/lib/types";
@@ -194,7 +194,7 @@ export function BulkPublish() {
               onChange={(e) => setTitles((prev) => ({ ...prev, [r.key]: e.target.value }))}
             />
             <span className="xs muted" title={r.data?.originalTitle ?? r.item.title}>
-              {r.item.storeName} · <Link href={`/ideas/${r.item.storeId}/${r.item.productId}`} target="_blank" rel="noopener">TikTok</Link>
+              {r.item.storeName} · <Link href={ideaHref(r.item)} target="_blank" rel="noopener">{r.item.storeId === 0 ? "List Ideas" : "TikTok"}</Link>
             </span>
           </div>
         </div>
@@ -275,12 +275,12 @@ export function BulkPublish() {
           p.source === "TEMPLATE"
             ? "Theo template"
             : p.unpriced
-              ? `TikTok · ${p.unpriced} theo template`
-              : "Theo TikTok";
+              ? `Giá gốc · ${p.unpriced} theo template`
+              : "Theo giá gốc";
         return (
           <span className="stack" style={{ gap: 0 }}>
             <span>{priceRange(d.priceMin, d.priceMax)}</span>
-            <span className={`xs ${p.source === "TIKTOK" && p.unpriced ? "text-warning" : "muted"}`} title={p.merged ? `${p.merged} biến thể gộp nhiều giá TikTok, lấy giá thấp nhất` : undefined}>
+            <span className={`xs ${p.source === "TIKTOK" && p.unpriced ? "text-warning" : "muted"}`} title={p.merged ? `${p.merged} biến thể gộp nhiều giá gốc, lấy giá thấp nhất` : undefined}>
               {note}
             </span>
           </span>
@@ -327,7 +327,7 @@ export function BulkPublish() {
       <div className="page-head">
         <div>
           <h1>Đăng hàng loạt từ Ideas</h1>
-          <p className="sub">Template tự nhận diện theo từng sản phẩm (hoặc một template cho cả lô), cùng store và trạng thái. Tên, ảnh, mô tả lấy từ TikTok; option và giá theo template.</p>
+          <p className="sub">Template tự nhận diện theo từng sản phẩm (hoặc một template cho cả lô), cùng store và trạng thái. Tên, ảnh, mô tả lấy từ sản phẩm gốc (TikTok, List Ideas); option theo template.</p>
         </div>
         <Link href="/publish/batches" className="btn">Các lô đã đăng</Link>
       </div>
@@ -335,8 +335,11 @@ export function BulkPublish() {
       {sel.list.length === 0 ? (
         <div className="card empty">
           <div className="title">Chưa chọn sản phẩm nào</div>
-          <p className="muted">Vào Ideas TikTok, tick các sản phẩm muốn đăng (tối đa {MAX_BATCH} mỗi lô) rồi bấm “Đăng hàng loạt”.</p>
-          <Link href="/ideas" className="btn btn-primary">Mở Ideas TikTok</Link>
+          <p className="muted">Vào Ideas TikTok hoặc một lần cào ở List Ideas, tick các sản phẩm muốn đăng (tối đa {MAX_BATCH} mỗi lô) rồi bấm “Đăng hàng loạt”.</p>
+          <div className="row" style={{ gap: 8, justifyContent: "center" }}>
+            <Link href="/ideas" className="btn btn-primary">Mở Ideas TikTok</Link>
+            <Link href="/list-ideas" className="btn">Mở List Ideas</Link>
+          </div>
         </div>
       ) : (
         <>
@@ -374,7 +377,7 @@ export function BulkPublish() {
                 <fieldset className="plain-fieldset" disabled={submitting}>
                   <legend className="label">Mô tả</legend>
                   <div className="row" style={{ gap: 16 }}>
-                    <label className="check"><input type="radio" name="b-desc" checked={cfg.descriptionSource === "TIKTOK"} onChange={() => setCfg({ ...cfg, descriptionSource: "TIKTOK" })} /> Từ TikTok</label>
+                    <label className="check"><input type="radio" name="b-desc" checked={cfg.descriptionSource === "TIKTOK"} onChange={() => setCfg({ ...cfg, descriptionSource: "TIKTOK" })} /> Từ sản phẩm gốc</label>
                     <label className="check"><input type="radio" name="b-desc" checked={cfg.descriptionSource === "TEMPLATE"} onChange={() => setCfg({ ...cfg, descriptionSource: "TEMPLATE" })} /> {auto ? "Của template từng sản phẩm" : `Của template${template ? ` ${template.name}` : ""}`}</label>
                   </div>
                 </fieldset>

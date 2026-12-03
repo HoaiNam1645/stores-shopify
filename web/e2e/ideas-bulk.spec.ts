@@ -79,8 +79,8 @@ test("xem lại lô: mỗi dòng có biến thể, ảnh, giá, kiểm tra; sử
   await expectAlignedTable(page, "table[aria-label='Sản phẩm trong lô']:visible");
 
   // Giá mặc định theo TikTok, ghi rõ nguồn ở từng dòng
-  await expect(page.getByRole("group", { name: "Giá bán" }).getByRole("radio", { name: /Theo TikTok/ })).toBeChecked();
-  await expect(table.locator("tbody tr").first()).toContainText(/Theo TikTok|TikTok · \d+ theo template/);
+  await expect(page.getByRole("group", { name: "Giá bán" }).getByRole("radio", { name: /Theo giá gốc/ })).toBeChecked();
+  await expect(table.locator("tbody tr").first()).toContainText(/Theo giá gốc|Giá gốc · \d+ theo template/);
 
   const firstTitle = table.getByRole("textbox").first();
   const t = await firstTitle.inputValue();

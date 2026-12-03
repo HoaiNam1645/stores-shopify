@@ -8,7 +8,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm lại", async ({ page }) => {
   const cards = [1, 2, 3].map((i) => ({ id: `c${i}`, code: `FMP${i}`, prefix: "FMP", name: `FMP${i}-lich`, listName: "Lịch 2021", imageCount: 1, bytes: 1000, cover: `/api/board-archive/images/i${i}?size=thumb`, active: true, refreshed: null as string | null }));
-  const item = (i: number, over: object = {}) => ({ id: `r${i}`, cardId: `c${i}`, code: `FMP${i}`, name: `FMP${i}-lich`, status: "DONE", mode: "year", year: 2027, note: null, error: null, kept: null, width: 1024, height: 768, createdAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:01:00Z", source: `/api/board-archive/images/i${i}?size=thumb`, sourceFull: `/api/board-archive/images/i${i}`, result: `/api/board-archive/refresh/images/r${i}?size=thumb`, resultFull: `/api/board-archive/refresh/images/r${i}`, ...over });
+  const item = (i: number, over: object = {}) => ({ id: `r${i}`, cardId: `c${i}`, code: `FMP${i}`, name: `FMP${i}-lich`, status: "DONE", mode: "year", year: 2027, note: null, error: null, kept: null as boolean | null, width: 1024, height: 768, createdAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:01:00Z", source: `/api/board-archive/images/i${i}?size=thumb`, sourceFull: `/api/board-archive/images/i${i}`, result: `/api/board-archive/refresh/images/r${i}?size=thumb`, resultFull: `/api/board-archive/refresh/images/r${i}`, ...over });
   let items: ReturnType<typeof item>[] = [];
   const posts: { path: string; body: unknown }[] = [];
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });

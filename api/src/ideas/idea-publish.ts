@@ -173,6 +173,34 @@ export function matchTemplate(config: TemplateConfig, d: Detail): TemplateMatch 
     remaining = base.filter((v) => !v.disabled && !relevant.some((i) => options[i]!.dropped.includes(v.values[i]!))).length;
   }
 
+  // Sản phẩm gốc không có option (một giá): giữ mọi biến thể template, cùng một giá.
+  if (!d.options.length && relevant.length === 0) {
+    const priced = d.variants.filter((v) => typeof v.price === 'number' && v.price > 0);
+    const price = priced.length ? Math.min(...priced.map((v) => v.price!)) : null;
+    const cmp = priced.filter((v) => v.price === price && typeof v.compare_at_price === 'number' && v.compare_at_price > price!).map((v) => v.compare_at_price!);
+    const prices: Record<string, TikTokPrice> = {};
+    const unpriced: string[] = [];
+    for (const v of base) {
+      if (v.disabled) continue;
+      if (price === null) unpriced.push(v.key);
+      else prices[v.key] = { price, compareAtPrice: cmp.length ? Math.max(...cmp) : null, sources: 1, mixed: false };
+    }
+    return {
+      excluded: {},
+      disabledKeys: [],
+      options: options.map((o) => ({ ...o, status: 'unmatched', matched: config.options.find((c) => c.key === o.key)!.values.map((v) => v.value), dropped: [] })),
+      tiktokUnmatched: [],
+      variantCount: templateVariantCount,
+      templateVariantCount,
+      tiktokCovered: 0,
+      tiktokTotal: d.variants.length,
+      prices,
+      unpriced,
+      imageOptions: {},
+      warnings: ['Sản phẩm gốc không có biến thể: giữ mọi biến thể của template, cùng một giá'],
+    };
+  }
+
   // Template không có biến thể nào trùng: không lọc gì, để người đăng tự chọn.
   if (relevant.length === 0 || remaining === 0) {
     warnings.push(

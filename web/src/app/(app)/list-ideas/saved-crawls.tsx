@@ -7,6 +7,8 @@ import { ConfirmDialog } from "@/components/dialogs";
 import { useUser } from "@/components/user-context";
 import { api, ApiError } from "@/lib/api";
 import { crawlLookupHref, crawlQuery, KIND_LABEL, SOURCE_LABEL, type CrawlSummary, type ListIdeaItem } from "@/lib/list-ideas";
+import { LIST_IDEAS_STORE, MAX_BATCH, useIdeaSelection, type SelectedIdea } from "@/lib/idea-selection";
+import { detailHref } from "@/lib/list-ideas";
 import { ArchiveView } from "./archive-view";
 import { IdeaCard, ShopCard } from "./list-ideas-browser";
 
@@ -39,6 +41,10 @@ function CrawlView({ id }: { id: string }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [reload, setReload] = useState(0);
+  const sel = useIdeaSelection();
+  const [selNote, setSelNote] = useState<string | null>(null);
+  const pick = (p: ListIdeaItem): SelectedIdea => ({ storeId: LIST_IDEAS_STORE, productId: p.listingId, title: p.title, image: p.image, storeName: p.shopName ?? p.shopId, href: detailHref(p) });
+  const key0 = (p: ListIdeaItem) => ({ storeId: LIST_IDEAS_STORE, productId: p.listingId });
 
   useEffect(() => {
     let alive = true;
@@ -128,13 +134,54 @@ function CrawlView({ id }: { id: string }) {
           {SORTS.map((s) => <option key={s.value} value={s.value} disabled={s.value === "reviews30d" && !c.withReviews}>{s.label}</option>)}
         </select>
         <span className="small muted">{items.length} sản phẩm</span>
+        {items.length > 0 &&
+          (items.every((p) => sel.has(key0(p))) ? (
+            <button type="button" className="btn btn-sm" onClick={() => sel.remove(items.map(key0))}>Bỏ chọn tất cả</button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                const over = sel.add(items.map(pick));
+                setSelNote(over ? `Mỗi lô tối đa ${MAX_BATCH} sản phẩm: bỏ qua ${over}` : null);
+              }}
+            >
+              Chọn tất cả để đăng
+            </button>
+          ))}
       </div>
       {items.length === 0 ? (
         <div className="card empty"><div className="title">Không có sản phẩm nào khớp</div></div>
       ) : (
         <ul className="idea-grid" aria-label="Sản phẩm đã cào">
-          {items.map((p) => <IdeaCard key={p.listingId} p={p} />)}
+          {items.map((p) => (
+            <IdeaCard
+              key={p.listingId}
+              p={p}
+              select={{
+                on: sel.has(key0(p)),
+                toggle: () => {
+                  if (sel.has(key0(p))) sel.remove([key0(p)]);
+                  else if (sel.add([pick(p)])) setSelNote(`Mỗi lô tối đa ${MAX_BATCH} sản phẩm`);
+                },
+              }}
+            />
+          ))}
         </ul>
+      )}
+      {sel.list.length > 0 && (
+        <div className="bulk-bar" role="region" aria-label="Sản phẩm đã chọn">
+          <div className="bulk-bar-thumbs" aria-hidden="true">
+            {/* eslint-disable-next-line @next/next/no-img-element -- ảnh CDN nguồn */}
+            {sel.list.slice(-4).map((x) => (x.image ? <img key={`${x.storeId}:${x.productId}`} src={x.image} alt="" referrerPolicy="no-referrer" /> : null))}
+          </div>
+          <span className="small">
+            Đã chọn <strong>{sel.list.length}</strong>/{MAX_BATCH} sản phẩm
+            {selNote && <span className="muted"> · {selNote}</span>}
+          </span>
+          <button type="button" className="btn btn-sm" onClick={() => { sel.clear(); setSelNote(null); }}>Bỏ chọn</button>
+          <Link href="/publish/bulk" className="btn btn-primary btn-sm">Đăng hàng loạt</Link>
+        </div>
       )}
       <ConfirmDialog open={confirmDelete} title="Xoá lần cào này?" confirmLabel="Xoá" danger pending={deleting} onConfirm={() => void doDelete()} onCancel={() => setConfirmDelete(false)}>
         Xoá “{c.query}” cùng {c.count} sản phẩm đã lưu (sản phẩm còn thuộc lần cào khác thì giữ lại).

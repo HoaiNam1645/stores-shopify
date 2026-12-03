@@ -11,7 +11,16 @@ export interface SelectedIdea {
   title: string;
   image: string | null;
   storeName: string;
+  /** Trang sản phẩm gốc (List Ideas); trống = trang Ideas TikTok. */
+  href?: string;
 }
+
+/** Sản phẩm List Ideas dùng store 0 trong khoá "store:product". */
+export const LIST_IDEAS_STORE = 0;
+
+/** Trang sản phẩm gốc của một mục đang chọn. */
+export const ideaHref = (x: { storeId: number; productId: string; href?: string }) =>
+  x.href ?? (x.storeId === LIST_IDEAS_STORE ? `/list-ideas/${x.productId}` : `/ideas/${x.storeId}/${x.productId}`);
 
 const KEY = "macor.ideas.selection";
 const EVENT = "macor-ideas-selection";

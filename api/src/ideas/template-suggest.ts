@@ -177,6 +177,21 @@ export function suggestTemplate(templates: SuggestTemplate[], d: Detail): Templa
   const cov = (c: TemplateCandidate) => (c.total ? c.covered / c.total : 0);
   const base = { titleFamilies: [...titleFamilies], candidates };
 
+  // Sản phẩm gốc không có option (List Ideas một giá): không so được biến thể, đoán theo loại sản phẩm trong tên.
+  if (!d.options.length) {
+    const same = all.filter((c) => c.families.some((f) => titleFamilies.has(f)));
+    const pick = same[0];
+    if (!pick) return { ...base, templateId: null, confidence: 'low', summary: 'Sản phẩm gốc không có biến thể và tên không cho biết loại sản phẩm. Chọn template tay.' };
+    const label = [...titleFamilies].map((f) => FAMILY_LABEL[f]).join(', ');
+    return {
+      ...base,
+      candidates: same.slice(0, 5),
+      templateId: pick.templateId,
+      confidence: 'medium',
+      summary: `Gợi ý ${pick.code} theo loại sản phẩm (${label}); sản phẩm gốc không có biến thể nên cần xác nhận${same.length > 1 ? `; còn ${same.length - 1} template cùng loại` : ''}.`,
+    };
+  }
+
   const sameFamily = !!best && titleFamilies.size > 0 && best.families.some((f) => titleFamilies.has(f));
   // Khớp ít vẫn gợi ý (cần xác nhận) khi đúng loại sản phẩm, ví dụ TikTok viết sai tên màu.
   const enough = !!best && (cov(best) >= MEDIUM_COVERAGE || (sameFamily && cov(best) >= WEAK_COVERAGE));

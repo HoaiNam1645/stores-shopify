@@ -4,7 +4,9 @@ import { z } from 'zod';
 import type { AuthUser } from '../auth/auth.types.js';
 import { cleanDescription } from '../common/html.js';
 import { parseOrThrow } from '../common/zod.js';
+import { FxService } from '../analytics/fx.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { LIST_IDEAS_STORE, listIdeaDetail } from './list-idea-source.js';
 import { FelineError, FelineIdeasClient, normalizeDetail, type FelineProduct, type FelineProductDetail } from './feline-ideas.client.js';
 
 const listSchema = z.object({
@@ -41,6 +43,7 @@ export class IdeasService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly feline: FelineIdeasClient,
+    private readonly fx: FxService,
   ) {}
 
   // ------------------------------------------------------------------ đồng bộ
@@ -202,6 +205,7 @@ export class IdeasService {
 
   /** Chi tiết: lấy từ DB; chưa có (hoặc refresh) thì gọi Feline rồi lưu lại. */
   async detail(storeId: number, productId: string, refresh = false) {
+    if (storeId === LIST_IDEAS_STORE) return this.listIdea(productId);
     const row = await this.prisma.ideaProduct.findUnique({ where: { storeId_productId: { storeId, productId } } });
     if (!row) throw new NotFoundException('Không tìm thấy sản phẩm (thử đồng bộ lại)');
     let detail = row.detail ? normalizeDetail(row.detail as unknown as FelineProductDetail) : null;
@@ -235,6 +239,56 @@ export class IdeasService {
       }
     }
     return this.view(row, detail, fetchedAt, []);
+  }
+
+  /** Sản phẩm List Ideas (đã cào) dạng chi tiết Ideas; giá quy đổi về USD theo tỷ giá hôm nay. */
+  private async listIdea(listingId: string) {
+    const row = await this.prisma.listIdeaProduct.findUnique({ where: { listingId }, include: { shop: { select: { name: true, title: true } } } });
+    if (!row) throw new NotFoundException('Không tìm thấy sản phẩm ở List Ideas');
+    const today = new Date().toISOString().slice(0, 10);
+    const currency = (row.currency || 'USD').toUpperCase();
+    const conv = await this.fx.converter(currency, today, today);
+    const usd = (a: number | null) => {
+      if (a === null || !conv || a <= 0) return null;
+      const v = conv(a, today);
+      return v === null ? null : Math.round(v * 100) / 100;
+    };
+    const d = listIdeaDetail(row, usd);
+    const prices = d.variants.map((v) => v.price).filter((p): p is number => p !== null);
+    const warnings: string[] = [];
+    if (currency !== 'USD') {
+      warnings.push(
+        conv
+          ? `Giá gốc ${row.price.toLocaleString('en-US')} ${currency} đã quy đổi sang USD theo tỷ giá hôm nay (≈ ${prices.length ? Math.min(...prices) : '?'} USD)`
+          : `Không quy đổi được ${currency} sang USD: nhập giá tay`,
+      );
+    }
+    const raw = Array.isArray(row.variants) ? row.variants.length : 0;
+    if (row.hasVariations && !raw) warnings.push('Sản phẩm gốc có nhiều lựa chọn nhưng chỉ biết giá thấp nhất: mọi biến thể dùng giá này, kiểm tra lại bảng giá');
+    return {
+      storeId: LIST_IDEAS_STORE,
+      storeName: row.shop?.name || row.shopId,
+      shopCode: row.shopId,
+      productId: row.listingId,
+      status: 'ACTIVE',
+      currency: 'USD',
+      title: d.title,
+      descriptionHtml: d.descriptionHtml ?? '',
+      images: d.images,
+      sizeChart: d.size_chart,
+      category: d.category,
+      brand: d.brand,
+      options: d.options,
+      variants: d.variants,
+      package: d.package,
+      sales: { soldToday: 0, soldYesterday: 0, sold7d: 0, sold30d: 0, orders30d: 0, perDay: 0 },
+      priceMin: prices.length ? Math.min(...prices) : null,
+      priceMax: prices.length ? Math.max(...prices) : null,
+      inventory: 0,
+      felineSyncedAt: null,
+      fetchedAt: row.syncedAt,
+      warnings,
+    };
   }
 
   private view(row: IdeaProduct, d: FelineProductDetail, fetchedAt: Date | null, extra: string[]) {

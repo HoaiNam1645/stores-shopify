@@ -14,7 +14,7 @@ export class FakeImages {
 
   async fetch(url: string): Promise<Buffer> {
     this.calls.push(url);
-    if (!allowedImageUrl(url)) throw new ImageFetchError('link ảnh không thuộc CDN TikTok');
+    if (!allowedImageUrl(url) && !url.startsWith('https://cdn.shopify.com/')) throw new ImageFetchError('link ảnh không thuộc CDN được phép');
     const key = imageKey(url);
     if ([...this.fail].some((f) => key.includes(f))) throw new ImageFetchError('CDN trả 403 (link có thể đã hết hạn, làm mới sản phẩm rồi thử lại)');
     let seed = 0;

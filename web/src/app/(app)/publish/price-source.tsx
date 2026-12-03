@@ -38,7 +38,7 @@ export function PriceSourceControl({
       <legend className="label">Giá bán</legend>
       <div className="row" style={{ gap: 16 }}>
         <label className="check">
-          <input type="radio" name={`${id}-src`} checked={source === "TIKTOK"} onChange={() => onChange("TIKTOK", rule)} /> Theo TikTok (từng biến thể)
+          <input type="radio" name={`${id}-src`} checked={source === "TIKTOK"} onChange={() => onChange("TIKTOK", rule)} /> Theo giá gốc (từng biến thể)
         </label>
         <label className="check">
           <input type="radio" name={`${id}-src`} checked={source === "TEMPLATE"} onChange={() => onChange("TEMPLATE", rule)} /> Theo template
@@ -48,7 +48,7 @@ export function PriceSourceControl({
         <div className="row price-rule" style={{ gap: 8 }}>
           <label htmlFor={`${id}-mode`} className="small muted">Điều chỉnh</label>
           <select id={`${id}-mode`} className="input input-sm" style={{ width: "auto" }} value={rule.mode} onChange={(e) => onChange(source, { ...rule, mode: e.target.value as PriceRule["mode"], value: e.target.value === "none" ? 0 : rule.value })}>
-            <option value="none">Giữ nguyên giá TikTok</option>
+            <option value="none">Giữ nguyên giá gốc</option>
             <option value="percent">Tăng/giảm theo %</option>
             <option value="amount">Cộng/trừ số tiền ($)</option>
           </select>
@@ -81,7 +81,7 @@ export function PriceSourceControl({
             onChange={(e) => onChange(source, { ...rule, compare: { ...rule.compare, mode: e.target.value as PriceRule["compare"]["mode"] } })}
           >
             <option value="multiply">Tự tính = giá bán ×</option>
-            <option value="tiktok">Theo TikTok (nếu có)</option>
+            <option value="tiktok">Theo giá gạch gốc (nếu có)</option>
             <option value="none">Không dùng</option>
           </select>
           {rule.compare.mode === "multiply" && (
@@ -103,14 +103,14 @@ export function PriceSourceControl({
       )}
       {source === "TIKTOK" && (
         <span className="xs muted">
-          Ví dụ giá TikTok ${sample.toFixed(2)} → bán ${adjusted.price.toFixed(2)}
+          Ví dụ giá gốc ${sample.toFixed(2)} → bán ${adjusted.price.toFixed(2)}
           {adjusted.compare !== null ? `, gạch ngang $${adjusted.compare.toFixed(2)}` : ", không có giá gạch"}
           {rule.compare.mode === "tiktok" ? " (nếu TikTok có giá gạch thì dùng)" : ""}
         </span>
       )}
       <span className="hint">
         {source === "TIKTOK"
-          ? "Mỗi biến thể lấy đúng giá đang bán trên TikTok (giữ chênh theo size). Biến thể không có giá TikTok dùng giá template."
+          ? "Mỗi biến thể lấy đúng giá đang bán của sản phẩm gốc (TikTok, List Ideas; giữ chênh theo size, giá ngoại tệ quy ra USD). Biến thể không có giá gốc dùng giá template."
           : "Dùng giá trong template cho mọi biến thể."}
       </span>
     </fieldset>

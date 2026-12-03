@@ -12,21 +12,23 @@ function priceText(min: number | null, max: number | null, currency: string) {
 
 /** Thẻ nguồn khi đăng từ Ideas: sản phẩm TikTok gốc, các lần đã đăng, cảnh báo khi tải ảnh. */
 export function IdeaSource({ idea, prep, error }: { idea: { storeId: number; productId: string }; prep: IdeaPrepare | null; error: string | null }) {
-  const back = `/ideas/${idea.storeId}/${idea.productId}`;
+  const list = idea.storeId === 0;
+  const back = list ? `/list-ideas/${idea.productId}` : `/ideas/${idea.storeId}/${idea.productId}`;
+  const from = list ? "Từ List Ideas" : "Từ Ideas TikTok";
   if (error) {
     return (
       <div role="alert" className="alert alert-danger">
-        {error}. <Link href={back}>Về trang sản phẩm TikTok</Link>
+        {error}. <Link href={back}>Về trang sản phẩm gốc</Link>
       </div>
     );
   }
   if (!prep) {
     return (
-      <section className="card idea-src" aria-label="Sản phẩm TikTok gốc" aria-busy="true">
+      <section className="card idea-src" aria-label="Sản phẩm gốc" aria-busy="true">
         <div className="idea-src-thumb skeleton" />
         <div className="idea-src-body">
-          <span className="xs muted">Từ Ideas TikTok</span>
-          <span className="muted">Đang lấy tên, mô tả và tải ảnh từ TikTok…</span>
+          <span className="xs muted">{from}</span>
+          <span className="muted">Đang lấy tên, mô tả và tải ảnh từ sản phẩm gốc…</span>
         </div>
       </section>
     );
@@ -34,13 +36,14 @@ export function IdeaSource({ idea, prep, error }: { idea: { storeId: number; pro
   const i = prep.idea;
   return (
     <>
-      <section className="card idea-src" aria-label="Sản phẩm TikTok gốc">
+      <section className="card idea-src" aria-label="Sản phẩm gốc">
         {i.image ? <img className="idea-src-thumb" src={i.image} alt="" referrerPolicy="no-referrer" /> : <div className="idea-src-thumb" />}
         <div className="idea-src-body">
-          <span className="xs muted">Từ Ideas TikTok · {i.storeName}</span>
+          <span className="xs muted">{from} · {i.storeName}</span>
           <Link href={back} className="idea-src-title" title={i.title}>{i.title}</Link>
           <span className="small muted">
-            Bán 30 ngày <strong>{i.sold30d.toLocaleString("vi-VN")}</strong> · Giá TikTok {priceText(i.priceMin, i.priceMax, i.currency)} · {i.skuCount} SKU
+            {list ? null : <>Bán 30 ngày <strong>{i.sold30d.toLocaleString("vi-VN")}</strong> · </>}
+            Giá {list ? "gốc" : "TikTok"} {priceText(i.priceMin, i.priceMax, i.currency)} · {i.skuCount} SKU
             {i.category ? ` · ${i.category}` : ""}
           </span>
         </div>
@@ -86,10 +89,10 @@ export function MatchReport({ match, error }: { match: IdeaMatch | null; error: 
       {match.warnings.map((w, n) => <span key={n} className="xs">{w}.</span>)}
       {match.pricing.source === "TIKTOK" && (
         <span className="xs">
-          Giá: lấy từ TikTok cho <strong>{match.pricing.priced}</strong> biến thể
+          Giá: lấy từ sản phẩm gốc cho <strong>{match.pricing.priced}</strong> biến thể
           {match.pricing.min !== null && ` (${match.pricing.min === match.pricing.max ? `$${match.pricing.min.toFixed(2)}` : `$${match.pricing.min.toFixed(2)} – $${match.pricing.max!.toFixed(2)}`})`}
-          {match.pricing.unpriced.length > 0 && `; ${match.pricing.unpriced.length} biến thể không có giá TikTok dùng giá template`}
-          {match.pricing.merged > 0 && `; ${match.pricing.merged} biến thể gộp nhiều giá TikTok (ví dụ có/không in tên) lấy giá thấp nhất`}.
+          {match.pricing.unpriced.length > 0 && `; ${match.pricing.unpriced.length} biến thể không có giá gốc dùng giá template`}
+          {match.pricing.merged > 0 && `; ${match.pricing.merged} biến thể gộp nhiều giá gốc (ví dụ có/không in tên) lấy giá thấp nhất`}.
         </span>
       )}
       <span className="xs muted">Bấm giá trị bên dưới để bật lại giá trị bị bỏ.</span>

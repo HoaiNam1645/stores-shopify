@@ -45,7 +45,7 @@ async function openPublish(page: Page) {
   await expect(page.locator(".idea-bigprice")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("link", { name: "Đăng lên Shopify" }).click();
   await expect(page).toHaveURL(new RegExp(`/publish\\?idea=${idea.storeId}:${idea.productId}$`));
-  await expect(page.getByRole("region", { name: "Sản phẩm TikTok gốc" })).not.toHaveAttribute("aria-busy", "true", { timeout: 90_000 });
+  await expect(page.getByRole("region", { name: "Sản phẩm gốc" })).not.toHaveAttribute("aria-busy", "true", { timeout: 90_000 });
   await hideDevOverlay(page);
   const value = await page.locator("#p-tpl option").filter({ hasText: `(${template.code})` }).getAttribute("value");
   await page.locator("#p-tpl").selectOption(value!);
@@ -57,7 +57,7 @@ test("điền sẵn từ TikTok: tên đã làm sạch, mô tả TikTok, ảnh t
   const title = await page.locator("#p-title").inputValue();
   expect(title.length).toBeGreaterThan(5);
   expect(title).not.toMatch(/^\s*[[【]/);
-  await expect(page.getByRole("region", { name: "Sản phẩm TikTok gốc" })).toContainText(idea.title.slice(0, 30));
+  await expect(page.getByRole("region", { name: "Sản phẩm gốc" })).toContainText(idea.title.slice(0, 30));
 
   // Ảnh đã nằm trong Macor (/api/uploads), không dùng link TikTok
   const imgs = page.locator("#sec-images img");
@@ -66,7 +66,7 @@ test("điền sẵn từ TikTok: tên đã làm sạch, mô tả TikTok, ảnh t
   expect(srcs.length).toBeGreaterThan(0);
   expect(srcs.every((s) => s.startsWith("/api/uploads/"))).toBe(true);
 
-  await expect(page.getByRole("radio", { name: /Mô tả từ TikTok/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /Mô tả từ sản phẩm gốc/ })).toBeChecked();
   const report = await page.locator(".match-report").innerText();
   const m = report.match(/còn (\d+)\/(\d+) biến thể/);
   expect(m, report).not.toBeNull();
@@ -78,7 +78,7 @@ test("điền sẵn từ TikTok: tên đã làm sạch, mô tả TikTok, ảnh t
   // Đổi sang mô tả template rồi đổi lại
   await page.getByRole("radio", { name: /Mô tả của template/ }).check();
   await expect(page.getByRole("radio", { name: /Mô tả của template/ })).toBeChecked();
-  await page.getByRole("radio", { name: /Mô tả từ TikTok/ }).check();
+  await page.getByRole("radio", { name: /Mô tả từ sản phẩm gốc/ }).check();
 
   // Chọn store thì nút đăng bật (không bấm)
   const store = page.locator("#sec-stores input[type=checkbox]:not([disabled])").first();
@@ -110,9 +110,9 @@ test("tự nhận diện template khi mở form từ Ideas: chọn sẵn hoặc 
 test("giá theo TikTok mặc định; điều chỉnh % làm đổi giá; đổi sang giá template", async ({ page }) => {
   await openPublish(page);
   const box = page.getByRole("group", { name: "Giá bán" });
-  await expect(box.getByRole("radio", { name: /Theo TikTok/ })).toBeChecked();
+  await expect(box.getByRole("radio", { name: /Theo giá gốc/ })).toBeChecked();
   const report = page.locator(".match-report");
-  await expect(report).toContainText("Giá: lấy từ TikTok cho");
+  await expect(report).toContainText("Giá: lấy từ sản phẩm gốc cho");
   const own = page.locator('#sec-options input.own[aria-label^="Giá "]:not([aria-label^="Giá gạch"])').first();
   await expect(own).toBeVisible({ timeout: 15_000 });
   const before = Number(await own.inputValue());
@@ -134,7 +134,7 @@ test("giá theo TikTok mặc định; điều chỉnh % làm đổi giá; đổi
   expect(after).toBeGreaterThanOrEqual(before * 1.1 - 0.01);
 
   await box.getByRole("radio", { name: /Theo template/ }).check();
-  await expect(report).not.toContainText("Giá: lấy từ TikTok", { timeout: 20_000 });
+  await expect(report).not.toContainText("Giá: lấy từ sản phẩm gốc", { timeout: 20_000 });
   await expect(box.getByLabel("Điều chỉnh")).toHaveCount(0);
 });
 

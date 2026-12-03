@@ -10,5 +10,6 @@ import { ShopifyQl } from './shopifyql.js';
   imports: [StoresModule],
   controllers: [AnalyticsController],
   providers: [AnalyticsService, AnalyticsSyncService, FxService, FxSource, ShopifyQl],
+  exports: [FxService],
 })
 export class AnalyticsModule {}

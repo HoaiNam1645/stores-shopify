@@ -374,7 +374,7 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
                   <label className="radio-card">
                     <input type="radio" name="p-desc" checked={input.descriptionHtml !== null} onChange={() => patch({ descriptionHtml: ownDescription })} />
                     <span>
-                      <strong>{prep ? "Mô tả từ TikTok" : "Mô tả riêng đã lưu"}</strong>
+                      <strong>{prep ? "Mô tả từ sản phẩm gốc" : "Mô tả riêng đã lưu"}</strong>
                       <span className="xs muted">{htmlToText(ownDescription).slice(0, 140) || "—"}{htmlToText(ownDescription).length > 140 ? "…" : ""}</span>
                     </span>
                   </label>

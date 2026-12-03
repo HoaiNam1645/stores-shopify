@@ -83,6 +83,16 @@ test("chỉ xem cho tới khi xác nhận cào; cào xong xem ở tab Đã cào;
   await expect(page.getByRole("dialog", { name: "Tra cứu" })).toHaveCount(0);
   await expect(page.locator(".idea-card")).toHaveCount(1);
 
+  // Sản phẩm đã lưu: đăng lẻ và chọn để đăng hàng loạt
+  const grid = page.getByRole("list", { name: "Sản phẩm đã cào" });
+  await expect(grid.getByRole("link", { name: /^Đăng / })).toHaveAttribute("href", `/publish?idea=0:${id}`);
+  await grid.getByRole("checkbox").check();
+  const picked = page.getByRole("region", { name: "Sản phẩm đã chọn" });
+  await expect(picked).toContainText("Đã chọn 1");
+  await expect(picked.getByRole("link", { name: "Đăng hàng loạt" })).toHaveAttribute("href", "/publish/bulk");
+  await picked.getByRole("button", { name: "Bỏ chọn" }).click();
+  await expect(picked).toHaveCount(0);
+
   // Tra cứu lại cùng sản phẩm: báo đã cào
   await page.goto(`/list-ideas?q=${encodeURIComponent(`/listing/${id}`)}`);
   await expect(page.getByRole("region", { name: "Cào dữ liệu" })).toContainText("Đã cào 1 sản phẩm", { timeout: 60_000 });

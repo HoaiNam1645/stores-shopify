@@ -1,6 +1,8 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
+import { APP_ENV, type AppEnv } from '../common/env.js';
 import { MAX_IMAGE_BYTES } from '../uploads/uploads.service.js';
 import { allowedImageUrl } from './idea-publish.js';
+import { hostAllowed } from './list-idea-source.js';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -12,12 +14,23 @@ export class ImageFetchError extends Error {}
  */
 @Injectable()
 export class IdeaImageFetcher {
+  private readonly hosts: string[];
+
+  constructor(@Inject(APP_ENV) env: AppEnv) {
+    // Ảnh sản phẩm List Ideas: host cấu hình cho List Ideas và CDN Shopify.
+    this.hosts = [...(env.listIdeas?.imageHosts ?? []), 'cdn.shopify.com'];
+  }
+
+  private allowed(url: string): boolean {
+    return allowedImageUrl(url) || hostAllowed(url, this.hosts);
+  }
+
   async fetch(url: string): Promise<Buffer> {
-    if (!allowedImageUrl(url)) throw new ImageFetchError('link ảnh không thuộc CDN TikTok');
+    if (!this.allowed(url)) throw new ImageFetchError('link ảnh không thuộc CDN được phép'); 
     for (let attempt = 1; ; attempt++) {
       try {
         const res = await fetch(url, { signal: AbortSignal.timeout(30_000), redirect: 'follow' });
-        if (!allowedImageUrl(res.url || url)) throw new ImageFetchError('ảnh chuyển hướng ra ngoài CDN TikTok');
+        if (!this.allowed(res.url || url)) throw new ImageFetchError('ảnh chuyển hướng ra ngoài CDN được phép');
         if (res.status === 403 || res.status === 404 || res.status === 410) throw new ImageFetchError(`CDN trả ${res.status} (link có thể đã hết hạn, làm mới sản phẩm rồi thử lại)`);
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const len = Number(res.headers.get('content-length') ?? 0);

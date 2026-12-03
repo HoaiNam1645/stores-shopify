@@ -52,10 +52,12 @@ export const listingInputSchema = z.object({
   /** Sản phẩm gốc ở Ideas. Chỉ ghi lúc tạo; sửa sau không đổi được. */
   source: z
     .object({
-      platform: z.literal('TIKTOK'),
-      storeId: z.number().int().positive(),
+      /** TIKTOK: Ideas TikTok (store > 0); LIST_IDEAS: sản phẩm List Ideas (store 0). */
+      platform: z.enum(['TIKTOK', 'LIST_IDEAS']),
+      storeId: z.number().int().min(0),
       productId: z.string().trim().min(1).max(64),
     })
+    .refine((s) => (s.platform === 'LIST_IDEAS') === (s.storeId === 0), 'Nguồn sản phẩm không hợp lệ')
     .nullable()
     .default(null),
 });

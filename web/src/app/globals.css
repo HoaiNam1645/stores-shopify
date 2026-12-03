@@ -776,3 +776,6 @@ dialog.modal.li-lookup-modal[open] { display: flex; flex-direction: column; }
 .rf-mode input { margin-top: 3px; accent-color: var(--accent); }
 .rf-modes { border: 0; padding: 0; margin: 0; min-width: 0; }
 .rf-modes legend { padding: 0; margin-bottom: 4px; }
+
+/* List Ideas: nút đăng lẻ trên thẻ sản phẩm đã lưu */
+.li-publish { position: absolute; top: 8px; right: 8px; z-index: 2; background: rgba(255, 255, 255, 0.94); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
