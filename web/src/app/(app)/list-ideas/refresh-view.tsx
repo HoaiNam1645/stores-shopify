@@ -454,6 +454,7 @@ export function RefreshView() {
               {(open.status === "DONE" || open.status === "FAILED") && <button type="button" className="btn" disabled={busy} onClick={() => openRetry(open)}>Làm lại</button>}
               {open.status === "DONE" && open.kept !== false && <button type="button" className="btn" disabled={busy} onClick={() => void decide([open.id], false)}>Bỏ</button>}
               {open.status === "DONE" && open.kept !== true && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide([open.id], true)}>Giữ</button>}
+              <button type="button" className="btn" onClick={() => setOpen(null)}>Đóng</button>
             </div>
           </div>
         )}
