@@ -7,6 +7,8 @@ import { api, ApiError } from "@/lib/api";
 export interface RefreshItem {
   id: string;
   cardId: string;
+  /** Ảnh gốc (ảnh của mẫu) mà bản này làm lại. */
+  sourceId: string;
   code: string;
   name: string;
   status: "QUEUED" | "RUNNING" | "DONE" | "FAILED";
@@ -46,9 +48,33 @@ export function modeText(i: Pick<RefreshItem, "mode" | "year">): string {
   return i.mode === "year" ? `Đổi năm → ${i.year}` : i.mode === "clean" ? "Xoá ngày tháng" : "Theo yêu cầu";
 }
 
-/** Hộp thoại tạo yêu cầu làm mới cho các mẫu đã chọn. */
+interface PickImage {
+  id: string;
+  thumbUrl: string;
+  isCover: boolean;
+  width: number | null;
+  height: number | null;
+}
+
+/** Trạng thái bản AI của từng ảnh gốc: đang làm, hoặc đã có bản (chờ duyệt / đã giữ). */
+function aiState(refreshes: RefreshItem[]): Map<string, "busy" | "done"> {
+  const m = new Map<string, "busy" | "done">();
+  for (const r of refreshes) {
+    if (r.status === "QUEUED" || r.status === "RUNNING") m.set(r.sourceId, "busy");
+    else if (r.status === "DONE" && r.kept !== false && m.get(r.sourceId) !== "busy") m.set(r.sourceId, "done");
+  }
+  return m;
+}
+
+/**
+ * Hộp thoại tạo yêu cầu làm mới. Một mẫu: chọn các ảnh của mẫu cần làm (mặc định các ảnh chưa có bản AI).
+ * Nhiều mẫu: AI làm ảnh bìa của từng mẫu.
+ */
 export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; onClose: () => void; onDone: (queued: number, skipped: number) => void }) {
   const [summary, setSummary] = useState<RefreshSummary | null>(null);
+  const single = ids?.length === 1 ? ids[0]! : null;
+  const [pick, setPick] = useState<{ card: string; images: PickImage[]; state: Map<string, "busy" | "done"> } | null>(null);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [mode, setMode] = useState<"year" | "clean" | "custom">("year");
   const [year, setYear] = useState("");
   const [note, setNote] = useState("");
@@ -67,12 +93,42 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
     return () => setError(null);
   }, [ids]);
 
+  useEffect(() => {
+    if (!single) return;
+    let alive = true;
+    api<{ card: { images: PickImage[]; refreshes: RefreshItem[] } }>(`/board-archive/cards/${encodeURIComponent(single)}`)
+      .then(({ card }) => {
+        if (!alive) return;
+        const state = aiState(card.refreshes);
+        setPick({ card: single, images: card.images, state });
+        setChosen(new Set(card.images.filter((i) => !state.has(i.id)).map((i) => i.id)));
+      })
+      .catch((err) => alive && setError(errText(err, "Không tải được ảnh của mẫu")));
+    return () => {
+      alive = false;
+      setPick(null);
+      setChosen(new Set());
+    };
+  }, [single]);
+
+  const images = pick && pick.card === single ? pick.images : null;
+  const count = single ? chosen.size : (ids?.length ?? 0);
+  const toggleImg = (id: string) =>
+    setChosen((s) => {
+      const x = new Set(s);
+      if (x.has(id)) x.delete(id);
+      else x.add(id);
+      return x;
+    });
+
   async function submit() {
     if (!ids) return;
     setPending(true);
     setError(null);
     try {
-      const r = await api<{ queued: number; skipped: number }>("/board-archive/refresh", { body: { ids, mode, year: mode === "year" ? Number(year) : undefined, note: note.trim() || undefined, again } });
+      const r = await api<{ queued: number; skipped: number }>("/board-archive/refresh", {
+        body: { ids, mode, year: mode === "year" ? Number(year) : undefined, note: note.trim() || undefined, again: single ? undefined : again, images: single ? [...chosen] : undefined },
+      });
       onDone(r.queued, r.skipped);
       setNote("");
       setAgain(false);
@@ -83,12 +139,52 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
     }
   }
 
-  const invalid = (mode === "year" && !/^\d{4}$/.test(year)) || (mode === "custom" && !note.trim());
+  const invalid = (mode === "year" && !/^\d{4}$/.test(year)) || (mode === "custom" && !note.trim()) || (!!single && (!images || chosen.size === 0));
   return (
     <Modal open={!!ids} title={ids && ids.length > 1 ? `Làm mới ${n(ids.length)} mẫu bằng AI` : "Làm mới mẫu bằng AI"} onClose={onClose}>
       <form className="stack" style={{ gap: 12 }} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         {summary && !summary.configured && (
           <div role="alert" className="alert alert-warning">Chưa cấu hình AI sửa ảnh. Admin thêm OPENAI_API_KEY vào .env của API trên máy chủ rồi khởi động lại.</div>
+        )}
+        {single && (
+          <fieldset className="stack" style={{ gap: 8, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <legend className="small row" style={{ gap: 10, flexWrap: "wrap", padding: 0, marginBottom: 8 }}>
+              <strong>Ảnh cần làm lại</strong>
+              {images && <span className="muted">Đã chọn {n(chosen.size)}/{n(images.length)}</span>}
+              {images && images.length > 1 && (
+                <button type="button" className="btn btn-sm" onClick={() => setChosen(chosen.size === images.length ? new Set() : new Set(images.map((i) => i.id)))}>
+                  {chosen.size === images.length ? "Bỏ chọn tất cả" : "Chọn tất cả"}
+                </button>
+              )}
+            </legend>
+            {!images ? (
+              <p className="small muted" role="status">Đang tải ảnh…</p>
+            ) : images.length === 0 ? (
+              <p className="small muted">Mẫu này không có ảnh.</p>
+            ) : (
+              <ul className="rf-pick" aria-label="Ảnh của mẫu">
+                {images.map((img, k) => {
+                  const st = pick!.state.get(img.id);
+                  return (
+                    <li key={img.id}>
+                      <label className={chosen.has(img.id) ? "rf-pick-item on" : "rf-pick-item"}>
+                        {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
+                        <img src={img.thumbUrl} alt="" loading="lazy" />
+                        <span className="rf-pick-meta xs">
+                          <input type="checkbox" checked={chosen.has(img.id)} onChange={() => toggleImg(img.id)} aria-label={`Ảnh ${k + 1}${img.isCover ? " (ảnh bìa)" : ""}`} />
+                          Ảnh {k + 1}
+                          {img.isCover && <span className="chip chip-neutral">Bìa</span>}
+                          {st === "busy" && <span className="chip chip-info">Đang làm</span>}
+                          {st === "done" && <span className="chip chip-success">Đã có bản AI</span>}
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {images && [...chosen].some((id) => pick!.state.get(id) === "done") && <span className="hint">Ảnh “Đã có bản AI” được chọn sẽ làm thêm một bản (tốn phí lần nữa).</span>}
+          </fieldset>
         )}
         <fieldset className="stack rf-modes" style={{ gap: 8 }}>
           <legend className="small"><strong>Cách làm mới</strong></legend>
@@ -114,16 +210,20 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
         <div className="field">
           <label htmlFor="rf-note">{mode === "custom" ? "Yêu cầu cho AI" : "Ghi chú thêm (tuỳ chọn)"}</label>
           <textarea id="rf-note" className="input" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ví dụ: giữ nguyên chữ tên khách, nền sáng hơn một chút" />
-          <span className="hint">AI làm trên ảnh bìa của mỗi mẫu; ảnh gốc giữ nguyên. Kết quả vào mục “Làm mới” để duyệt. Mỗi ảnh tốn phí AI.</span>
+          <span className="hint">
+            {single ? "AI làm trên các ảnh đã chọn" : "Nhiều mẫu: AI làm ảnh bìa của từng mẫu (muốn chọn ảnh thì mở từng mẫu)"}; ảnh gốc giữ nguyên. Kết quả vào mục “Làm mới” để duyệt. Mỗi ảnh tốn phí AI.
+          </span>
         </div>
-        <label className="small" style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-          <input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} style={{ flex: "none", marginTop: 3 }} />
-          <span>Làm cả mẫu đã có bản AI (chờ duyệt / đã giữ). Mặc định bỏ qua để không tốn phí lần nữa.</span>
-        </label>
+        {!single && (
+          <label className="small" style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+            <input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} style={{ flex: "none", marginTop: 3 }} />
+            <span>Làm cả mẫu đã có bản AI (chờ duyệt / đã giữ). Mặc định bỏ qua để không tốn phí lần nữa.</span>
+          </label>
+        )}
         {summary?.paused && <div role="alert" className="alert alert-warning">Hàng đợi AI đang tạm dừng: {summary.paused.reason}. Yêu cầu mới vẫn vào hàng đợi, chạy khi bấm “Chạy tiếp” ở mục Làm mới.</div>}
         {summary && ids && (
           <p className="small" data-testid="rf-estimate">
-            Ước tính tối đa <strong>≈ {usd(ids.length * summary.cost.perImageUsd)}</strong> ({n(ids.length)} ảnh × {usd(summary.cost.perImageUsd)}
+            Ước tính tối đa <strong>≈ {usd(count * summary.cost.perImageUsd)}</strong> ({n(count)} ảnh × {usd(summary.cost.perImageUsd)}
             {summary.cost.measured ? `, trung bình ${n(summary.cost.images)} ảnh đã làm` : ", mức ước tính khi chưa có ảnh nào"}). Mẫu bị bỏ qua không tốn phí.
           </p>
         )}
@@ -131,7 +231,7 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose} disabled={pending}>Huỷ</button>
           <button type="submit" className="btn btn-primary" disabled={pending || invalid || !summary?.configured}>
-            {pending ? "Đang gửi…" : `Làm mới ${ids ? n(ids.length) : ""} mẫu`}
+            {pending ? "Đang gửi…" : single ? `Làm mới ${n(chosen.size)} ảnh` : `Làm mới ${ids ? n(ids.length) : ""} mẫu`}
           </button>
         </div>
       </form>
@@ -322,7 +422,7 @@ export function RefreshView() {
         <div role="alert" className="alert alert-warning">Chưa cấu hình AI sửa ảnh (OPENAI_API_KEY trên máy chủ): chưa tạo được bản làm mới.</div>
       )}
       <p className="small muted">
-        Chọn mẫu trong “Kho mẫu” rồi bấm “Làm mới bằng AI”. AI sửa ảnh bìa (đổi năm, xoá ngày tháng…); bạn so sánh với ảnh gốc rồi giữ hoặc bỏ. Mỗi mẫu giữ một bản.
+        Chọn mẫu trong “Kho mẫu” rồi bấm “Làm mới bằng AI”. AI sửa ảnh bìa (đổi năm, xoá ngày tháng…); bạn so sánh với ảnh gốc rồi giữ hoặc bỏ. Mỗi ảnh giữ một bản.
         {working > 0 && <strong> · Đang làm {n(working)} ảnh</strong>}
         {summary && summary.cost.images > 0 && (
           <span data-testid="rf-cost"> · Đã tốn <strong>{usd(summary.cost.totalUsd)}</strong> cho {n(summary.cost.images)} ảnh (trung bình {usd(summary.cost.perImageUsd)}/ảnh)</span>

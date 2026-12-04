@@ -651,7 +651,7 @@ function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
           setRefresh(null);
           setOpen(null);
           setSelected(new Set());
-          setNotice(`Đã gửi ${queued.toLocaleString("vi-VN")} mẫu cho AI làm mới${skipped ? ` (bỏ qua ${skipped.toLocaleString("vi-VN")} mẫu đã có bản AI, đang làm hoặc không có ảnh bìa)` : ""}.`);
+          setNotice(`Đã gửi ${queued.toLocaleString("vi-VN")} ảnh cho AI làm mới${skipped ? ` (bỏ qua ${skipped.toLocaleString("vi-VN")}: đã có bản AI, đang làm hoặc không có ảnh)` : ""}.`);
           if (queued) onQueued();
         }}
       />

@@ -131,3 +131,53 @@ test("làm mới mẫu bằng AI: hàng đợi tạm dừng thì chạy tiếp; 
   await expect(page.getByText("Đã gửi làm lại 1 bản lỗi.")).toBeVisible();
   expect(posts.at(-1)).toEqual({ path: "/refresh/retry-failed", body: {} });
 });
+
+test("làm mới một mẫu: chọn ảnh của mẫu, ảnh đã có bản AI mặc định không chọn", async ({ page }) => {
+  const card = { id: "c1", code: "FMP101", prefix: "FMP", name: "FMP101-D-GISELE", listName: "Lịch 2021", imageCount: 3, bytes: 3000, cover: "/api/board-archive/images/a1?size=thumb", active: true, refreshed: null };
+  const img = (id: string, isCover = false) => ({ id, name: `${id}.png`, mimeType: "image/png", bytes: 1000, width: 1165, height: 758, isCover, url: `/api/board-archive/images/${id}`, thumbUrl: `/api/board-archive/images/${id}?size=thumb` });
+  const done = { id: "r1", cardId: "c1", sourceId: "a2", code: "FMP101", name: card.name, status: "DONE", mode: "year", year: 2027, note: null, error: null, kept: true, width: 1, height: 1, costUsd: 0.07, createdAt: "2026-12-03T00:00:00Z", finishedAt: null, source: "", sourceFull: "", result: null, resultFull: null };
+  const posts: { path: string; body: unknown }[] = [];
+  const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("**/api/board-archive/**", async (route) => {
+    const req = route.request();
+    const p = new URL(req.url()).pathname.replace("/api/board-archive", "");
+    if (req.method() === "POST") posts.push({ path: p, body: req.postDataJSON() });
+    if (p.startsWith("/images/")) return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
+    if (p === "/boards") return json(route, { configured: true, boards: [] });
+    if (p === "/import") return json(route, { run: null, running: false });
+    if (p === "/facets") return json(route, { prefixes: [], lists: [], boards: [], active: 1, refreshed: 1, totals: { cards: 1, images: 3, bytes: 3000 } });
+    if (p === "/cards") return json(route, { cards: [card], total: 1, page: 1, pages: 1 });
+    if (p === "/cards/c1") return json(route, { card: { ...card, boardName: "KHO", url: "https://trello.com/c/c1", labels: [], images: [img("a1", true), img("a2"), img("a3")], refreshes: [done] } });
+    if (p === "/refresh/summary") return json(route, { configured: true, model: "m", defaultYear: 2027, paused: null, counts: { queued: 0, running: 0, pending: 0, kept: 1, rejected: 0, failed: 0 }, cost: { totalUsd: 0.07, images: 1, perImageUsd: 0.07, measured: true } });
+    if (p === "/refresh" && req.method() === "POST") return json(route, { queued: 2, skipped: 0 }, 201);
+    if (p === "/refresh") return json(route, { items: [], total: 0, page: 1, pages: 1 });
+    return json(route, { message: "not mocked" }, 404);
+  });
+
+  await page.goto("/list-ideas?source=archive");
+  await hideDevOverlay(page);
+  await page.getByRole("checkbox", { name: "Chọn FMP101" }).check();
+  await page.getByRole("button", { name: "Làm mới 1 mẫu bằng AI" }).click();
+  const dlg = page.getByRole("dialog");
+  const pick = dlg.getByRole("list", { name: "Ảnh của mẫu" });
+  await expect(pick.getByRole("listitem")).toHaveCount(3);
+  await expect(dlg.getByRole("checkbox", { name: "Ảnh 1 (ảnh bìa)" })).toBeChecked();
+  await expect(dlg.getByRole("checkbox", { name: "Ảnh 2", exact: true })).not.toBeChecked();
+  await expect(pick.getByText("Đã có bản AI")).toBeVisible();
+  await expect(dlg.getByRole("checkbox", { name: "Ảnh 3", exact: true })).toBeChecked();
+  await expect(dlg.getByTestId("rf-estimate")).toContainText("2 ảnh × 0,070 USD");
+  await expect(dlg.getByText("Làm cả mẫu đã có bản AI")).toHaveCount(0);
+
+  await dlg.getByRole("checkbox", { name: "Ảnh 2", exact: true }).check();
+  await expect(dlg.getByText("tốn phí lần nữa")).toBeVisible();
+  await dlg.getByRole("checkbox", { name: "Ảnh 2", exact: true }).uncheck();
+  await dlg.getByRole("button", { name: "Chọn tất cả", exact: true }).click();
+  await expect(dlg.getByRole("button", { name: "Làm mới 3 ảnh" })).toBeEnabled();
+  await dlg.getByRole("button", { name: "Bỏ chọn tất cả" }).click();
+  await expect(dlg.getByRole("button", { name: "Làm mới 0 ảnh" })).toBeDisabled();
+  await dlg.getByRole("button", { name: "Chọn tất cả", exact: true }).click();
+  await dlg.getByRole("checkbox", { name: "Ảnh 2", exact: true }).uncheck();
+  await dlg.getByRole("button", { name: "Làm mới 2 ảnh" }).click();
+  expect(posts.find((x) => x.path === "/refresh")!.body).toEqual({ ids: ["c1"], mode: "year", year: 2027, images: ["a1", "a3"] });
+  await expect(page.getByText("Đã gửi 2 ảnh cho AI làm mới.")).toBeVisible();
+});

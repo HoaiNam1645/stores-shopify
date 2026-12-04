@@ -787,3 +787,10 @@ dialog.modal.li-lookup-modal[open] { display: flex; flex-direction: column; }
 .undo-toast-btn:hover { background: rgb(255 255 255 / 0.1); }
 .undo-toast-close { flex: none; border: 0; background: transparent; color: inherit; opacity: 0.7; font-size: 18px; line-height: 1; padding: 4px 8px; border-radius: var(--radius-sm); cursor: pointer; }
 .undo-toast-close:hover { opacity: 1; background: rgb(255 255 255 / 0.1); }
+
+/* Chọn ảnh của mẫu để làm mới bằng AI */
+.rf-pick { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; max-height: 340px; overflow-y: auto; }
+.rf-pick-item { display: flex; flex-direction: column; gap: 6px; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); cursor: pointer; }
+.rf-pick-item.on { border-color: var(--accent); background: var(--accent-select); box-shadow: 0 0 0 1px var(--accent); }
+.rf-pick-item img { width: 100%; aspect-ratio: 3 / 2; object-fit: contain; background: var(--neutral-chip); border-radius: var(--radius-sm); }
+.rf-pick-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }

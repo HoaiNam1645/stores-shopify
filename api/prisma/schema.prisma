@@ -684,6 +684,7 @@ model ArchiveRefresh {
   finishedAt   DateTime?   @map("finished_at")
 
   @@index([cardId, createdAt])
+  @@index([sourceId, status])
   @@index([status, createdAt])
   @@map("archive_refreshes")
 }

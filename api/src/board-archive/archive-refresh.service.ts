@@ -26,8 +26,11 @@ const createSchema = z
     note: z.string().trim().max(1000).optional().transform((v) => v || undefined),
     /** Làm cả mẫu đã có bản AI (chờ duyệt / đã giữ); mặc định bỏ qua để không tốn phí lần nữa. */
     again: z.boolean().default(false),
+    /** Chỉ khi làm một mẫu: các ảnh (ArchiveImage.id) của mẫu cần làm; bỏ trống = ảnh bìa. Ảnh đã chọn thì làm cả khi đã có bản AI. */
+    images: z.array(z.string().min(1).max(64)).min(1, 'Chọn ít nhất một ảnh').max(50).optional(),
   })
   .superRefine((f, ctx) => {
+    if (f.images && f.ids.length !== 1) ctx.addIssue({ code: 'custom', path: ['images'], message: 'Chỉ chọn ảnh khi làm một mẫu' });
     if (f.mode === 'year' && !f.year) ctx.addIssue({ code: 'custom', path: ['year'], message: 'Nhập năm mới' });
     if (f.mode === 'custom' && !f.note) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Nhập yêu cầu cho AI' });
   });
@@ -209,30 +212,43 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
     return { resumed: !!was };
   }
 
-  /** Tạo yêu cầu làm mới ảnh bìa của các mẫu. Mẫu đang có bản chờ / đang chạy (và, trừ khi again, đã có bản AI) thì bỏ qua. */
+  /**
+   * Tạo yêu cầu làm mới: mỗi ảnh một bản. Nhiều mẫu: ảnh bìa của từng mẫu; một mẫu kèm images: các ảnh đã chọn.
+   * Ảnh đang có bản chờ / đang chạy thì bỏ qua; ảnh bìa đã có bản AI (chờ duyệt / đã giữ) cũng bỏ qua, trừ khi again.
+   */
   async create(body: unknown, actor: AuthUser) {
     this.ai.config();
     const f = parseOrThrow(createSchema, body);
     const cards = await this.prisma.archiveCard.findMany({ where: { id: { in: f.ids }, deletedAt: null }, select: { id: true, coverId: true, code: true } });
     if (!cards.length) throw new NotFoundException('Không tìm thấy mẫu');
-    const busy = new Set(
-      (await this.prisma.archiveRefresh.findMany({ where: { cardId: { in: cards.map((c) => c.id) }, status: { in: ['QUEUED', 'RUNNING'] } }, select: { cardId: true } })).map((r) => r.cardId),
-    );
-    // Mẫu đã có bản AI chờ duyệt / đã giữ: bỏ qua trừ khi chọn làm lại (tránh tốn phí lần nữa).
-    if (!f.again) {
-      for (const r of await this.prisma.archiveRefresh.findMany({ where: { cardId: { in: cards.map((c) => c.id) }, status: 'DONE', OR: [{ kept: null }, { kept: true }] }, select: { cardId: true } })) busy.add(r.cardId);
+    let jobs: { cardId: string; sourceId: string; code: string }[];
+    if (f.images) {
+      const card = cards[0]!;
+      const imgs = await this.prisma.archiveImage.findMany({ where: { id: { in: f.images }, cardId: card.id }, select: { id: true } });
+      if (!imgs.length) throw new BadRequestException(['Ảnh đã chọn không thuộc mẫu này']);
+      jobs = imgs.map((i) => ({ cardId: card.id, sourceId: i.id, code: card.code }));
+    } else {
+      const covers = new Set((await this.prisma.archiveImage.findMany({ where: { id: { in: cards.map((c) => c.coverId).filter((x): x is string => !!x) } }, select: { id: true } })).map((i) => i.id));
+      jobs = cards.filter((c) => c.coverId && covers.has(c.coverId)).map((c) => ({ cardId: c.id, sourceId: c.coverId!, code: c.code }));
     }
-    const covers = new Set((await this.prisma.archiveImage.findMany({ where: { id: { in: cards.map((c) => c.coverId).filter((x): x is string => !!x) } }, select: { id: true } })).map((i) => i.id));
-    const todo = cards.filter((c) => c.coverId && covers.has(c.coverId) && !busy.has(c.id));
+    const sources = jobs.map((j) => j.sourceId);
+    const busy = new Set(
+      (await this.prisma.archiveRefresh.findMany({ where: { sourceId: { in: sources }, status: { in: ['QUEUED', 'RUNNING'] } }, select: { sourceId: true } })).map((r) => r.sourceId),
+    );
+    // Ảnh đã có bản AI chờ duyệt / đã giữ: bỏ qua trừ khi chọn làm lại hoặc chọn đích danh ảnh (tránh tốn phí lần nữa).
+    if (!f.again && !f.images) {
+      for (const r of await this.prisma.archiveRefresh.findMany({ where: { sourceId: { in: sources }, status: 'DONE', OR: [{ kept: null }, { kept: true }] }, select: { sourceId: true } })) busy.add(r.sourceId);
+    }
+    const todo = jobs.filter((j) => !busy.has(j.sourceId));
     const prompt = refreshPrompt(f.mode, f.year ?? null, f.note ?? null);
     if (todo.length) {
       await this.prisma.archiveRefresh.createMany({
-        data: todo.map((c) => ({ cardId: c.id, sourceId: c.coverId!, status: 'QUEUED', mode: f.mode, year: f.mode === 'year' ? f.year! : null, note: f.note ?? null, prompt, model: this.ai.model, createdById: actor.id })),
+        data: todo.map((j) => ({ cardId: j.cardId, sourceId: j.sourceId, status: 'QUEUED', mode: f.mode, year: f.mode === 'year' ? f.year! : null, note: f.note ?? null, prompt, model: this.ai.model, createdById: actor.id })),
       });
-      await this.audit.record({ actorId: actor.id, action: 'archive.refresh', targetType: 'archive_card', targetId: todo[0]!.id, meta: { count: todo.length, mode: f.mode, year: f.year ?? null, codes: todo.slice(0, 50).map((c) => c.code) } });
+      await this.audit.record({ actorId: actor.id, action: 'archive.refresh', targetType: 'archive_card', targetId: todo[0]!.cardId, meta: { count: todo.length, mode: f.mode, year: f.year ?? null, codes: [...new Set(todo.map((j) => j.code))].slice(0, 50) } });
       this.kick();
     }
-    return { queued: todo.length, skipped: cards.length - todo.length };
+    return { queued: todo.length, skipped: (f.images ? f.images.length : cards.length) - todo.length };
   }
 
   private where(f: z.output<typeof listSchema>): Prisma.ArchiveRefreshWhereInput {
@@ -250,6 +266,7 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
     return {
       id: r.id,
       cardId: r.cardId,
+      sourceId: r.sourceId,
       code: r.card.code,
       name: r.card.name,
       status: r.status,
@@ -286,16 +303,16 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
     return rows.map((r) => this.view(r));
   }
 
-  /** Giữ / bỏ các bản đã xong. Giữ một bản thì bản đang giữ khác của cùng mẫu chuyển thành bỏ. */
+  /** Giữ / bỏ các bản đã xong. Giữ một bản thì bản đang giữ khác của cùng ảnh gốc chuyển thành bỏ. */
   async decide(body: unknown, actor: AuthUser) {
     const f = parseOrThrow(decideSchema, body);
-    const rows = await this.prisma.archiveRefresh.findMany({ where: { id: { in: f.ids }, status: 'DONE', card: { deletedAt: null } }, select: { id: true, cardId: true } });
+    const rows = await this.prisma.archiveRefresh.findMany({ where: { id: { in: f.ids }, status: 'DONE', card: { deletedAt: null } }, select: { id: true, cardId: true, sourceId: true } });
     if (!rows.length) throw new NotFoundException('Không tìm thấy bản làm mới đã xong');
-    // Nhiều bản cùng mẫu cùng được giữ: giữ bản đầu tiên theo thứ tự gửi lên.
-    const chosen = f.kept ? [...new Map(rows.map((r) => [r.cardId, r] as const)).values()] : rows;
+    // Nhiều bản cùng ảnh gốc cùng được giữ: giữ một bản.
+    const chosen = f.kept ? [...new Map(rows.map((r) => [r.sourceId, r] as const)).values()] : rows;
     const now = new Date();
     await this.prisma.$transaction([
-      ...(f.kept ? [this.prisma.archiveRefresh.updateMany({ where: { cardId: { in: chosen.map((r) => r.cardId) }, kept: true, id: { notIn: chosen.map((r) => r.id) } }, data: { kept: false, decidedAt: now } })] : []),
+      ...(f.kept ? [this.prisma.archiveRefresh.updateMany({ where: { sourceId: { in: chosen.map((r) => r.sourceId) }, kept: true, id: { notIn: chosen.map((r) => r.id) } }, data: { kept: false, decidedAt: now } })] : []),
       this.prisma.archiveRefresh.updateMany({ where: { id: { in: chosen.map((r) => r.id) } }, data: { kept: f.kept, decidedAt: now } }),
     ]);
     await this.audit.record({ actorId: actor.id, action: f.kept ? 'archive.refresh.keep' : 'archive.refresh.reject', targetType: 'archive_card', targetId: chosen[0]!.cardId, meta: { count: chosen.length } });
@@ -309,7 +326,7 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
     const old = await this.prisma.archiveRefresh.findUnique({ where: { id }, include: { card: { select: { deletedAt: true, code: true } } } });
     if (!old || old.card.deletedAt) throw new NotFoundException('Không tìm thấy bản làm mới');
     if (old.status === 'QUEUED' || old.status === 'RUNNING') throw new BadRequestException(['Bản này đang chạy']);
-    if (await this.prisma.archiveRefresh.count({ where: { cardId: old.cardId, status: { in: ['QUEUED', 'RUNNING'] } } })) throw new BadRequestException(['Mẫu này đang có bản chờ làm']);
+    if (await this.prisma.archiveRefresh.count({ where: { sourceId: old.sourceId, status: { in: ['QUEUED', 'RUNNING'] } } })) throw new BadRequestException(['Ảnh này đang có bản chờ làm']);
     const note = f.note !== undefined ? f.note || null : old.note;
     const mode = old.mode as 'year' | 'clean' | 'custom';
     if (mode === 'custom' && !note) throw new BadRequestException(['Nhập yêu cầu cho AI']);
@@ -325,7 +342,7 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
     return { item: this.view(row) };
   }
 
-  /** Làm lại hàng loạt các bản lỗi (đã chọn, hoặc tất cả). Mỗi mẫu làm lại bản lỗi mới nhất; mẫu đang có bản chờ thì bỏ qua. */
+  /** Làm lại hàng loạt các bản lỗi (đã chọn, hoặc tất cả). Mỗi ảnh gốc làm lại bản lỗi mới nhất; ảnh đang có bản chờ thì bỏ qua. */
   async retryFailed(body: unknown, actor: AuthUser) {
     this.ai.config();
     const f = parseOrThrow(retryFailedSchema, body ?? {});
@@ -333,17 +350,17 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
       where: { status: 'FAILED', card: { deletedAt: null }, ...(f.ids ? { id: { in: f.ids } } : {}) },
       orderBy: { createdAt: 'desc' },
     });
-    const latest = [...new Map(rows.map((r) => [r.cardId, r] as const).reverse()).values()];
+    const latest = [...new Map(rows.map((r) => [r.sourceId, r] as const).reverse()).values()];
     const busy = new Set(
-      (await this.prisma.archiveRefresh.findMany({ where: { cardId: { in: latest.map((r) => r.cardId) }, status: { in: ['QUEUED', 'RUNNING'] } }, select: { cardId: true } })).map((r) => r.cardId),
+      (await this.prisma.archiveRefresh.findMany({ where: { sourceId: { in: latest.map((r) => r.sourceId) }, status: { in: ['QUEUED', 'RUNNING'] } }, select: { sourceId: true } })).map((r) => r.sourceId),
     );
-    const todo = latest.filter((r) => !busy.has(r.cardId));
+    const todo = latest.filter((r) => !busy.has(r.sourceId));
     if (todo.length) {
       await this.prisma.$transaction([
         this.prisma.archiveRefresh.createMany({
           data: todo.map((r) => ({ cardId: r.cardId, sourceId: r.sourceId, status: 'QUEUED', mode: r.mode, year: r.year, note: r.note, prompt: refreshPrompt(r.mode as 'year' | 'clean' | 'custom', r.year, r.note), model: this.ai.model, createdById: actor.id })),
         }),
-        this.prisma.archiveRefresh.deleteMany({ where: { cardId: { in: todo.map((r) => r.cardId) }, status: 'FAILED', id: { in: rows.map((r) => r.id) } } }),
+        this.prisma.archiveRefresh.deleteMany({ where: { sourceId: { in: todo.map((r) => r.sourceId) }, status: 'FAILED', id: { in: rows.map((r) => r.id) } } }),
       ]);
       await this.audit.record({ actorId: actor.id, action: 'archive.refresh.retry', targetType: 'archive_card', targetId: todo[0]!.cardId, meta: { count: todo.length, failed: true } });
       this.kick();
@@ -363,7 +380,9 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
     const r = await this.prisma.archiveRefresh.findUnique({ where: { id }, include: { card: { select: { deletedAt: true, code: true } } } });
     if (!r || r.card.deletedAt || !r.storageKey) throw new NotFoundException('Không tìm thấy ảnh');
     const useThumb = thumb && !!r.thumbKey;
-    return { body: await this.storage.get(useThumb ? r.thumbKey! : r.storageKey), mimeType: useThumb ? 'image/webp' : 'image/png', name: `${r.card.code}${r.year ? `-${r.year}` : ''}.png` };
+    const src = await this.prisma.archiveImage.findUnique({ where: { id: r.sourceId }, select: { position: true } });
+    const name = [r.card.code, src ? String(src.position + 1) : null, r.year ? String(r.year) : null].filter(Boolean).join('-');
+    return { body: await this.storage.get(useThumb ? r.thumbKey! : r.storageKey), mimeType: useThumb ? 'image/webp' : 'image/png', name: `${name}.png` };
   }
 
   /** Xoá file và bản làm mới của các mẫu (khi xoá mẫu). */

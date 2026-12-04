@@ -160,4 +160,35 @@ describe('Làm mới mẫu Trello bằng AI', () => {
     expect((await u.get('/api/board-archive/refresh?state=pending').expect(200)).body.total).toBe(2);
     expect((await u.post('/api/board-archive/refresh/retry-failed').send({}).expect(201)).body).toEqual({ queued: 0, skipped: 0 });
   });
+
+  it('một mẫu nhiều ảnh: chọn ảnh để làm; mỗi ảnh giữ một bản; tên tải về theo thứ tự ảnh', async () => {
+    const u = await setup();
+    await u.post('/api/board-archive/refresh').send({ ids: ['c1', 'c2'], mode: 'clean', images: ['a1'] }).expect(400);
+    await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean', images: [] }).expect(400);
+    await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean', images: ['b1'] }).expect(400); // ảnh của mẫu khác
+    expect((await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'year', year: 2027, images: ['a1', 'a2', 'b1'] }).expect(201)).body).toEqual({ queued: 2, skipped: 1 });
+    // Ảnh đang chờ: bỏ qua.
+    expect((await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean', images: ['a1'] }).expect(201)).body).toEqual({ queued: 0, skipped: 1 });
+    await idle();
+    const items = (await u.get('/api/board-archive/refresh?state=pending').expect(200)).body.items as { id: string; sourceId: string }[];
+    expect(items.map((i) => i.sourceId).sort()).toEqual(['a1', 'a2']);
+
+    // Giữ cả hai: mỗi ảnh gốc một bản giữ.
+    await u.post('/api/board-archive/refresh/decide').send({ ids: items.map((i) => i.id), kept: true }).expect(200);
+    expect((await u.get('/api/board-archive/refresh/summary').expect(200)).body.counts).toMatchObject({ kept: 2 });
+    const d1 = (await u.get(`/api/board-archive/refresh/images/${items.find((i) => i.sourceId === 'a2')!.id}`).expect(200)).headers['content-disposition']; // ảnh bìa a2 đứng đầu
+    expect(decodeURIComponent(d1)).toContain('FMP125-1-2027.png');
+
+    // Chọn đích danh ảnh đã có bản AI: vẫn làm; giữ bản mới thì chỉ bản cũ của cùng ảnh chuyển thành bỏ.
+    expect((await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'year', year: 2028, images: ['a1'] }).expect(201)).body).toEqual({ queued: 1, skipped: 0 });
+    await idle();
+    const fresh = (await u.get('/api/board-archive/refresh?state=pending').expect(200)).body.items[0];
+    expect(fresh.sourceId).toBe('a1');
+    await u.post('/api/board-archive/refresh/decide').send({ ids: [fresh.id], kept: true }).expect(200);
+    const kept = (await u.get('/api/board-archive/refresh?state=kept').expect(200)).body.items as { id: string; sourceId: string }[];
+    expect(kept.map((i) => i.sourceId).sort()).toEqual(['a1', 'a2']);
+    expect(kept.some((i) => i.id === fresh.id)).toBe(true);
+    // Nhiều mẫu (không chọn ảnh): ảnh bìa a2 đã có bản giữ → bỏ qua.
+    expect((await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean' }).expect(201)).body).toEqual({ queued: 0, skipped: 1 });
+  });
 });
