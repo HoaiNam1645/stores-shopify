@@ -413,6 +413,15 @@ function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
   const [confirm, setConfirm] = useState<string[] | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** Thông báo hoàn tác (giữa, cạnh dưới màn hình); undo = null thì chỉ báo, không có nút. */
+  const [toast, setToast] = useState<{ text: string; undo: { ids: string[]; active: boolean } | null } | null>(null);
+
+  // Tự ẩn sau vài giây; đang mở chi tiết mẫu thì chờ đóng rồi mới đếm (để còn kịp bấm hoàn tác).
+  useEffect(() => {
+    if (!toast || open) return;
+    const t = setTimeout(() => setToast(null), toast.undo ? 10_000 : 4_000);
+    return () => clearTimeout(t);
+  }, [toast, open]);
 
   const qs = (page: number) => {
     const p = new URLSearchParams({ page: String(page) });
@@ -457,12 +466,20 @@ function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
     }
   }
 
-  /** Xác nhận / bỏ xác nhận; trả true nếu thành công. */
-  async function setActive(ids: string[], active: boolean): Promise<boolean> {
+  /** Xác nhận / bỏ xác nhận; trả true nếu thành công. Kèm thông báo hoàn tác (chỉ đảo lại các mẫu thật sự đổi). */
+  async function setActive(ids: string[], active: boolean, undoing = false): Promise<boolean> {
     setError(null);
+    const before = new Map((data?.cards ?? []).map((c) => [c.id, c.active] as const));
+    const changed = ids.filter((id) => before.get(id) !== active);
     try {
       const r = await api<{ updated: number }>("/board-archive/cards/active", { body: { ids, active } });
-      setNotice(active ? `Đã xác nhận ${r.updated.toLocaleString("vi-VN")} mẫu để làm lại mockup.` : `Đã bỏ xác nhận ${r.updated.toLocaleString("vi-VN")} mẫu.`);
+      const n = r.updated.toLocaleString("vi-VN");
+      setNotice(null);
+      setToast(
+        undoing
+          ? { text: "Đã hoàn tác.", undo: null }
+          : { text: active ? `Đã xác nhận ${n} mẫu để làm lại mockup.` : `Đã bỏ xác nhận ${n} mẫu.`, undo: changed.length ? { ids: changed, active: !active } : null },
+      );
       setSelected(new Set());
       setVersion((v) => v + 1);
       return true;
@@ -634,7 +651,7 @@ function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
           setRefresh(null);
           setOpen(null);
           setSelected(new Set());
-          setNotice(`Đã gửi ${queued.toLocaleString("vi-VN")} mẫu cho AI làm mới${skipped ? ` (bỏ qua ${skipped.toLocaleString("vi-VN")} mẫu đang làm hoặc không có ảnh bìa)` : ""}.`);
+          setNotice(`Đã gửi ${queued.toLocaleString("vi-VN")} mẫu cho AI làm mới${skipped ? ` (bỏ qua ${skipped.toLocaleString("vi-VN")} mẫu đã có bản AI, đang làm hoặc không có ảnh bìa)` : ""}.`);
           if (queued) onQueued();
         }}
       />
@@ -649,6 +666,25 @@ function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
       >
         Ảnh của mẫu bị xoá khỏi Macor và lần cào sau không lấy lại. Card trên Trello không bị ảnh hưởng.
       </ConfirmDialog>
+      {toast && (
+        <div className="undo-toast" role="status">
+          <span>{toast.text}</span>
+          {toast.undo && (
+            <button
+              type="button"
+              className="undo-toast-btn"
+              onClick={() => {
+                const u = toast.undo!;
+                setToast(null);
+                void setActive(u.ids, u.active, true);
+              }}
+            >
+              Hoàn tác
+            </button>
+          )}
+          <button type="button" className="undo-toast-close" aria-label="Đóng thông báo" onClick={() => setToast(null)}>×</button>
+        </div>
+      )}
     </div>
   );
 }

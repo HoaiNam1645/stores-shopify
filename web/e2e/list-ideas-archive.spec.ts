@@ -200,8 +200,18 @@ test("tab Trello: xác nhận mẫu để làm lại mockup, lọc đã xác nh�
   await page.getByLabel("Chọn FMP1", { exact: true }).check();
   await page.getByLabel("Chọn FMP2", { exact: true }).check();
   await page.getByRole("button", { name: "Xác nhận 2 mẫu" }).click();
-  await expect(page.getByText("Đã xác nhận 2 mẫu để làm lại mockup.")).toBeVisible();
+  const toast = page.locator(".undo-toast");
+  await expect(toast).toContainText("Đã xác nhận 2 mẫu để làm lại mockup.");
   expect(api.activations).toEqual([{ ids: ["c1", "c2"], active: true }]);
+  // Hoàn tác: đảo lại đúng các mẫu vừa đổi.
+  await toast.getByRole("button", { name: "Hoàn tác" }).click();
+  await expect(toast).toHaveText(/Đã hoàn tác\./);
+  expect(api.activations[1]).toEqual({ ids: ["c1", "c2"], active: false });
+  await expect(grid.getByRole("listitem").filter({ hasText: "Đã xác nhận" })).toHaveCount(0);
+  await page.getByLabel("Chọn FMP1", { exact: true }).check();
+  await page.getByLabel("Chọn FMP2", { exact: true }).check();
+  await page.getByRole("button", { name: "Xác nhận 2 mẫu" }).click();
+  await expect(toast).toContainText("Đã xác nhận 2 mẫu");
   await expect(grid.getByRole("listitem").filter({ hasText: "Đã xác nhận" })).toHaveCount(2);
 
   await page.getByLabel("Trạng thái").selectOption("1");
@@ -213,9 +223,14 @@ test("tab Trello: xác nhận mẫu để làm lại mockup, lọc đã xác nh�
   const detail = page.getByRole("dialog", { name: "FMP1" });
   await detail.getByRole("button", { name: "Bỏ xác nhận" }).click();
   await expect(detail.getByRole("button", { name: "Xác nhận", exact: true })).toBeVisible();
-  expect(api.activations[1]).toEqual({ ids: ["c1"], active: false });
+  expect(api.activations[3]).toEqual({ ids: ["c1"], active: false });
   await detail.getByRole("button", { name: "Đóng" }).click();
   await expect(grid.getByRole("listitem")).toHaveCount(1);
+  // Bỏ xác nhận lỡ tay trong chi tiết: đóng rồi vẫn hoàn tác được.
+  await expect(toast).toContainText("Đã bỏ xác nhận 1 mẫu.");
+  await toast.getByRole("button", { name: "Hoàn tác" }).click();
+  expect(api.activations[4]).toEqual({ ids: ["c1"], active: true });
+  await expect(grid.getByRole("listitem")).toHaveCount(2);
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow(page);
 });
