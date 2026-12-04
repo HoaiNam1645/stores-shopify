@@ -28,6 +28,8 @@ const createSchema = z
     again: z.boolean().default(false),
     /** Chỉ khi làm một mẫu: các ảnh (ArchiveImage.id) của mẫu cần làm; bỏ trống = ảnh bìa. Ảnh đã chọn thì làm cả khi đã có bản AI. */
     images: z.array(z.string().min(1).max(64)).min(1, 'Chọn ít nhất một ảnh').max(50).optional(),
+    /** Không chọn ảnh: all = mọi ảnh của mỗi mẫu (mặc định), cover = chỉ ảnh bìa. */
+    scope: z.enum(['all', 'cover']).default('all'),
   })
   .superRefine((f, ctx) => {
     if (f.images && f.ids.length !== 1) ctx.addIssue({ code: 'custom', path: ['images'], message: 'Chỉ chọn ảnh khi làm một mẫu' });
@@ -213,8 +215,9 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
   }
 
   /**
-   * Tạo yêu cầu làm mới: mỗi ảnh một bản. Nhiều mẫu: ảnh bìa của từng mẫu; một mẫu kèm images: các ảnh đã chọn.
-   * Ảnh đang có bản chờ / đang chạy thì bỏ qua; ảnh bìa đã có bản AI (chờ duyệt / đã giữ) cũng bỏ qua, trừ khi again.
+   * Tạo yêu cầu làm mới: mỗi ảnh một bản. Kèm images (một mẫu): các ảnh đã chọn; không kèm: mọi ảnh của từng mẫu
+   * (scope=cover: chỉ ảnh bìa). Ảnh đang có bản chờ / đang chạy thì bỏ qua; ảnh đã có bản AI (chờ duyệt / đã giữ) cũng
+   * bỏ qua, trừ khi again hoặc chọn đích danh ảnh.
    */
   async create(body: unknown, actor: AuthUser) {
     this.ai.config();
@@ -227,9 +230,13 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
       const imgs = await this.prisma.archiveImage.findMany({ where: { id: { in: f.images }, cardId: card.id }, select: { id: true } });
       if (!imgs.length) throw new BadRequestException(['Ảnh đã chọn không thuộc mẫu này']);
       jobs = imgs.map((i) => ({ cardId: card.id, sourceId: i.id, code: card.code }));
-    } else {
+    } else if (f.scope === 'cover') {
       const covers = new Set((await this.prisma.archiveImage.findMany({ where: { id: { in: cards.map((c) => c.coverId).filter((x): x is string => !!x) } }, select: { id: true } })).map((i) => i.id));
       jobs = cards.filter((c) => c.coverId && covers.has(c.coverId)).map((c) => ({ cardId: c.id, sourceId: c.coverId!, code: c.code }));
+    } else {
+      const code = new Map(cards.map((c) => [c.id, c.code] as const));
+      const imgs = await this.prisma.archiveImage.findMany({ where: { cardId: { in: cards.map((c) => c.id) } }, orderBy: [{ cardId: 'asc' }, { position: 'asc' }], select: { id: true, cardId: true } });
+      jobs = imgs.map((i) => ({ cardId: i.cardId, sourceId: i.id, code: code.get(i.cardId)! }));
     }
     const sources = jobs.map((j) => j.sourceId);
     const busy = new Set(
@@ -248,7 +255,8 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
       await this.audit.record({ actorId: actor.id, action: 'archive.refresh', targetType: 'archive_card', targetId: todo[0]!.cardId, meta: { count: todo.length, mode: f.mode, year: f.year ?? null, codes: [...new Set(todo.map((j) => j.code))].slice(0, 50) } });
       this.kick();
     }
-    return { queued: todo.length, skipped: (f.images ? f.images.length : cards.length) - todo.length };
+    // Bỏ qua: ảnh đã chọn / ảnh của các mẫu (ảnh bìa: tính theo mẫu, kể cả mẫu không có ảnh bìa) chưa được đưa vào hàng đợi.
+    return { queued: todo.length, skipped: Math.max(0, (f.images ? f.images.length : f.scope === 'cover' ? cards.length : jobs.length) - todo.length) };
   }
 
   private where(f: z.output<typeof listSchema>): Prisma.ArchiveRefreshWhereInput {

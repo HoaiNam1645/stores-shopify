@@ -68,9 +68,9 @@ function aiState(refreshes: RefreshItem[]): Map<string, "busy" | "done"> {
 
 /**
  * Hộp thoại tạo yêu cầu làm mới. Một mẫu: chọn các ảnh của mẫu cần làm (mặc định các ảnh chưa có bản AI).
- * Nhiều mẫu: AI làm ảnh bìa của từng mẫu.
+ * Nhiều mẫu: AI làm mọi ảnh của từng mẫu (hoặc chỉ ảnh bìa).
  */
-export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; onClose: () => void; onDone: (queued: number, skipped: number) => void }) {
+export function RefreshDialog({ ids, imageTotal, onClose, onDone }: { ids: string[] | null; /** Tổng số ảnh của các mẫu đã chọn (chọn nhiều mẫu). */ imageTotal?: number; onClose: () => void; onDone: (queued: number, skipped: number) => void }) {
   const [summary, setSummary] = useState<RefreshSummary | null>(null);
   const single = ids?.length === 1 ? ids[0]! : null;
   const [pick, setPick] = useState<{ card: string; images: PickImage[]; state: Map<string, "busy" | "done"> } | null>(null);
@@ -79,6 +79,7 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
   const [year, setYear] = useState("");
   const [note, setNote] = useState("");
   const [again, setAgain] = useState(false);
+  const [coverOnly, setCoverOnly] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -112,7 +113,7 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
   }, [single]);
 
   const images = pick && pick.card === single ? pick.images : null;
-  const count = single ? chosen.size : (ids?.length ?? 0);
+  const count = single ? chosen.size : coverOnly ? (ids?.length ?? 0) : (imageTotal ?? ids?.length ?? 0);
   const toggleImg = (id: string) =>
     setChosen((s) => {
       const x = new Set(s);
@@ -127,11 +128,12 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
     setError(null);
     try {
       const r = await api<{ queued: number; skipped: number }>("/board-archive/refresh", {
-        body: { ids, mode, year: mode === "year" ? Number(year) : undefined, note: note.trim() || undefined, again: single ? undefined : again, images: single ? [...chosen] : undefined },
+        body: { ids, mode, year: mode === "year" ? Number(year) : undefined, note: note.trim() || undefined, again: single ? undefined : again, scope: single ? undefined : coverOnly ? "cover" : "all", images: single ? [...chosen] : undefined },
       });
       onDone(r.queued, r.skipped);
       setNote("");
       setAgain(false);
+      setCoverOnly(false);
     } catch (err) {
       setError(errText(err, "Không tạo được yêu cầu làm mới"));
     } finally {
@@ -211,27 +213,33 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
           <label htmlFor="rf-note">{mode === "custom" ? "Yêu cầu cho AI" : "Ghi chú thêm (tuỳ chọn)"}</label>
           <textarea id="rf-note" className="input" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ví dụ: giữ nguyên chữ tên khách, nền sáng hơn một chút" />
           <span className="hint">
-            {single ? "AI làm trên các ảnh đã chọn" : "Nhiều mẫu: AI làm ảnh bìa của từng mẫu (muốn chọn ảnh thì mở từng mẫu)"}; ảnh gốc giữ nguyên. Kết quả vào mục “Làm mới” để duyệt. Mỗi ảnh tốn phí AI.
+            {single ? "AI làm trên các ảnh đã chọn" : "Nhiều mẫu: AI làm mọi ảnh của từng mẫu (muốn chọn từng ảnh thì mở từng mẫu)"}; ảnh gốc giữ nguyên. Kết quả vào mục “Làm mới” để duyệt. Mỗi ảnh tốn phí AI.
           </span>
         </div>
         {!single && (
-          <label className="small" style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
-            <input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} style={{ flex: "none", marginTop: 3 }} />
-            <span>Làm cả mẫu đã có bản AI (chờ duyệt / đã giữ). Mặc định bỏ qua để không tốn phí lần nữa.</span>
-          </label>
+          <>
+            <label className="small" style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+              <input type="checkbox" checked={coverOnly} onChange={(e) => setCoverOnly(e.target.checked)} style={{ flex: "none", marginTop: 3 }} />
+              <span>Chỉ làm ảnh bìa ({n(ids?.length ?? 0)} ảnh). Mặc định làm tất cả {imageTotal != null ? `${n(imageTotal)} ` : ""}ảnh của các mẫu đã chọn.</span>
+            </label>
+            <label className="small" style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+              <input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} style={{ flex: "none", marginTop: 3 }} />
+              <span>Làm cả ảnh đã có bản AI (chờ duyệt / đã giữ). Mặc định bỏ qua để không tốn phí lần nữa.</span>
+            </label>
+          </>
         )}
         {summary?.paused && <div role="alert" className="alert alert-warning">Hàng đợi AI đang tạm dừng: {summary.paused.reason}. Yêu cầu mới vẫn vào hàng đợi, chạy khi bấm “Chạy tiếp” ở mục Làm mới.</div>}
         {summary && ids && (
           <p className="small" data-testid="rf-estimate">
             Ước tính tối đa <strong>≈ {usd(count * summary.cost.perImageUsd)}</strong> ({n(count)} ảnh × {usd(summary.cost.perImageUsd)}
-            {summary.cost.measured ? `, trung bình ${n(summary.cost.images)} ảnh đã làm` : ", mức ước tính khi chưa có ảnh nào"}). Mẫu bị bỏ qua không tốn phí.
+            {summary.cost.measured ? `, trung bình ${n(summary.cost.images)} ảnh đã làm` : ", mức ước tính khi chưa có ảnh nào"}). Ảnh bị bỏ qua không tốn phí.
           </p>
         )}
         {error && <div role="alert" className="alert alert-danger">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose} disabled={pending}>Huỷ</button>
           <button type="submit" className="btn btn-primary" disabled={pending || invalid || !summary?.configured}>
-            {pending ? "Đang gửi…" : single ? `Làm mới ${n(chosen.size)} ảnh` : `Làm mới ${ids ? n(ids.length) : ""} mẫu`}
+            {pending ? "Đang gửi…" : single ? `Làm mới ${n(chosen.size)} ảnh` : `Làm mới ${ids ? n(ids.length) : ""} mẫu (${n(count)} ảnh)`}
           </button>
         </div>
       </form>

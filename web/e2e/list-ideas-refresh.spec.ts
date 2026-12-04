@@ -7,7 +7,7 @@ test.use({ storageState: ADMIN_STATE });
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm lại", async ({ page }) => {
-  const cards = [1, 2, 3].map((i) => ({ id: `c${i}`, code: `FMP${i}`, prefix: "FMP", name: `FMP${i}-lich`, listName: "Lịch 2021", imageCount: 1, bytes: 1000, cover: `/api/board-archive/images/i${i}?size=thumb`, active: true, refreshed: null as string | null }));
+  const cards = [1, 2, 3].map((i) => ({ id: `c${i}`, code: `FMP${i}`, prefix: "FMP", name: `FMP${i}-lich`, listName: "Lịch 2021", imageCount: i === 1 ? 3 : 1, bytes: 1000, cover: `/api/board-archive/images/i${i}?size=thumb`, active: true, refreshed: null as string | null }));
   const item = (i: number, over: object = {}) => ({ id: `r${i}`, cardId: `c${i}`, code: `FMP${i}`, name: `FMP${i}-lich`, status: "DONE", mode: "year", year: 2027, note: null, error: null, kept: null as boolean | null, width: 1024, height: 768, costUsd: 0.05 as number | null, createdAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:01:00Z", source: `/api/board-archive/images/i${i}?size=thumb`, sourceFull: `/api/board-archive/images/i${i}`, result: `/api/board-archive/refresh/images/r${i}?size=thumb`, resultFull: `/api/board-archive/refresh/images/r${i}`, ...over });
   let items: ReturnType<typeof item>[] = [];
   const posts: { path: string; body: unknown }[] = [];
@@ -56,11 +56,16 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
   const dlg = page.getByRole("dialog");
   await expect(dlg.getByRole("textbox", { name: "Năm mới" })).toHaveValue("2027");
   await expect(dlg.getByText("lịch 2022-2023 → 2027-2028")).toBeVisible();
+  // Mặc định làm mọi ảnh: FMP1 có 3 ảnh + FMP2 1 ảnh.
+  await expect(dlg.getByTestId("rf-estimate")).toContainText("≈ 0,240 USD");
+  await expect(dlg.getByRole("button", { name: "Làm mới 2 mẫu (4 ảnh)" })).toBeVisible();
+  await dlg.getByRole("checkbox", { name: /Chỉ làm ảnh bìa/ }).check();
   await expect(dlg.getByTestId("rf-estimate")).toContainText("≈ 0,120 USD");
+  await dlg.getByRole("checkbox", { name: /Chỉ làm ảnh bìa/ }).uncheck();
   await expect(dlg.getByTestId("rf-estimate")).toContainText("mức ước tính khi chưa có ảnh nào");
   await dlg.getByLabel("Ghi chú thêm (tuỳ chọn)").fill("giữ font gốc");
-  await dlg.getByRole("button", { name: "Làm mới 2 mẫu" }).click();
-  expect(posts.find((x) => x.path === "/refresh")!.body).toEqual({ ids: ["c1", "c2"], mode: "year", year: 2027, note: "giữ font gốc", again: false });
+  await dlg.getByRole("button", { name: "Làm mới 2 mẫu (4 ảnh)" }).click();
+  expect(posts.find((x) => x.path === "/refresh")!.body).toEqual({ ids: ["c1", "c2"], mode: "year", year: 2027, note: "giữ font gốc", again: false, scope: "all" });
 
   await expect(page).toHaveURL(/view=refresh/);
   await expect(page.getByRole("tab", { name: /Chờ duyệt/ })).toHaveAttribute("aria-selected", "true");

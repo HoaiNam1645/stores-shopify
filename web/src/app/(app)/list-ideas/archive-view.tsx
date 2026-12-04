@@ -646,6 +646,7 @@ function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
       {open && <CardDetail key={open} id={open} onClose={() => setOpen(null)} onDelete={() => setConfirm([open])} onActive={setActive} onRefresh={() => setRefresh([open])} />}
       <RefreshDialog
         ids={refresh}
+        imageTotal={refresh ? refresh.reduce((t, id) => t + (cards.find((c) => c.id === id)?.imageCount ?? 1), 0) : undefined}
         onClose={() => setRefresh(null)}
         onDone={(queued, skipped) => {
           setRefresh(null);
