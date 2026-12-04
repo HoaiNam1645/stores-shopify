@@ -27,13 +27,18 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
     if (p === "/refresh/summary") return json(route, { configured: true, model: "m", defaultYear: 2027, paused: null, counts, cost });
     if (p === "/refresh" && req.method() === "POST") {
       const b = req.postDataJSON() as { ids: string[] };
-      items = b.ids.map((id) => item(Number(id.slice(1))));
+      // FMP1: 2 ảnh (bìa + ảnh 2), FMP2: 1 ảnh.
+      items = b.ids.flatMap((id) => {
+        const k = Number(id.slice(1));
+        const cover = item(k, { position: 0, isCover: true });
+        return k === 1 ? [cover, item(1, { id: "r1b", position: 1, isCover: false, sourceFull: "/api/board-archive/images/i1b", resultFull: "/api/board-archive/refresh/images/r1b" })] : [cover];
+      });
       return json(route, { queued: b.ids.length, skipped: 0 }, 201);
     }
     if (p === "/refresh") {
       const state = new URL(req.url()).searchParams.get("state");
       const shown = items.filter((i) => (state === "pending" ? i.kept === null : state === "kept" ? i.kept === true : state === "rejected" ? i.kept === false : state === "" || !state));
-      return json(route, { items: shown, total: shown.length, page: 1, pages: 1 });
+      return json(route, { items: shown, total: shown.length, cards: new Set(shown.map((i) => i.cardId)).size, page: 1, pages: 1 });
     }
     if (p === "/refresh/decide") {
       const b = req.postDataJSON() as { ids: string[]; kept: boolean };
@@ -69,23 +74,39 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
 
   await expect(page).toHaveURL(/view=refresh/);
   await expect(page.getByRole("tab", { name: /Chờ duyệt/ })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("button", { name: "So sánh FMP1" }).click();
-  await expect(page.getByRole("img", { name: "FMP1 mới" })).toBeVisible();
-  await expect(page.getByRole("dialog").getByText("1024×768 · 0,050 USD")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Xem ảnh mới" }).click();
+  // Một thẻ mỗi mã: FMP1 gom 2 ảnh.
+  const grid = page.getByRole("list", { name: "Bản làm mới theo mẫu" });
+  await expect(grid.locator(":scope > li")).toHaveCount(2);
+  await expect(page.getByText("Hiện 2/2 mẫu (3/3 bản)")).toBeVisible();
+  await expect(grid.getByText("2 chờ duyệt", { exact: true })).toBeVisible();
+  await expect(grid.getByRole("button", { name: "Giữ FMP1" })).toHaveText("Giữ 2 ảnh");
+  await grid.getByRole("button", { name: "Xem FMP1 Ảnh 2" }).click();
   const box = page.getByRole("dialog", { name: "Xem ảnh" });
-  await expect(box).toContainText("2/2");
-  await expect(box).toContainText("FMP1 · Mới");
-  await box.getByRole("button", { name: "Ảnh trước" }).click();
-  await expect(box).toContainText("FMP1 · Gốc");
+  await expect(box).toContainText("4/4");
+  await expect(box).toContainText("FMP1 · Ảnh 2 · Mới");
   await page.keyboard.press("Escape");
   await expect(box).toBeHidden();
-  await page.getByRole("dialog", { name: /FMP1/ }).getByRole("button", { name: "Đóng" }).click();
-  await expect(page.getByRole("dialog", { name: /FMP1/ })).toHaveCount(0);
-  await page.getByRole("button", { name: "So sánh FMP1" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Giữ" }).click();
+
+  await page.getByRole("button", { name: "Xem FMP1", exact: true }).click();
+  const dlgCard = page.getByRole("dialog", { name: "FMP1 · 2 ảnh" });
+  await expect(dlgCard.getByRole("img", { name: "FMP1 Ảnh 1 (bìa) mới" })).toBeVisible();
+  await expect(dlgCard.getByRole("img", { name: "FMP1 Ảnh 2 mới" })).toBeVisible();
+  await expect(dlgCard.getByText("1024×768 · 0,050 USD").first()).toBeVisible();
+  await dlgCard.getByRole("button", { name: "Xem Ảnh 1 (bìa) mới" }).click();
+  await expect(box).toContainText("2/4");
+  await expect(box).toContainText("FMP1 · Ảnh 1 (bìa) · Mới");
+  await box.getByRole("button", { name: "Ảnh trước" }).click();
+  await expect(box).toContainText("FMP1 · Ảnh 1 (bìa) · Gốc");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeHidden();
+  await expect(dlgCard).toBeVisible();
+  // Giữ một ảnh: hộp vẫn mở, còn lại ảnh 2 chờ duyệt.
+  await dlgCard.getByRole("button", { name: "Giữ Ảnh 1 (bìa)" }).click();
   await expect(page.getByText("Đã giữ 1 bản làm mới.")).toBeVisible();
   expect(posts.at(-1)).toEqual({ path: "/refresh/decide", body: { ids: ["r1"], kept: true } });
+  await expect(page.getByRole("dialog", { name: "FMP1 · 1 ảnh" })).toBeVisible();
+  await page.getByRole("dialog", { name: "FMP1 · 1 ảnh" }).getByRole("button", { name: "Đóng" }).click();
+  await expect(page.getByRole("dialog", { name: /FMP1/ })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Làm lại FMP2" }).click();
   await page.getByLabel("Ghi chú cho AI").fill("số năm to hơn");
@@ -93,9 +114,9 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
   await expect(page.getByText("Đã gửi làm lại FMP2.")).toBeVisible();
   expect(posts.at(-1)).toEqual({ path: "/refresh/r2/retry", body: { note: "số năm to hơn" } });
 
-  await expect(page.getByTestId("rf-cost")).toContainText("Đã tốn 0,100 USD cho 2 ảnh");
+  await expect(page.getByTestId("rf-cost")).toContainText("Đã tốn 0,150 USD cho 3 ảnh");
   await page.getByRole("tab", { name: /Đã giữ/ }).click();
-  await expect(page.getByRole("button", { name: "So sánh FMP1" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Xem FMP1", exact: true })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow(page);
 });

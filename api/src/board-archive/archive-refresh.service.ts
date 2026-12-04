@@ -295,14 +295,34 @@ export class ArchiveRefreshService implements OnApplicationBootstrap {
     };
   }
 
+  /**
+   * Danh sách theo mẫu: mỗi trang PAGE mẫu (mẫu có bản mới nhất lên trước), trả mọi bản của các mẫu đó,
+   * trong mỗi mẫu xếp theo thứ tự ảnh. total = số bản, cards = số mẫu.
+   */
   async list(query: unknown) {
     const f = parseOrThrow(listSchema, query);
     const where = this.where(f);
-    const [rows, total] = await Promise.all([
-      this.prisma.archiveRefresh.findMany({ where, include: { card: { select: { code: true, name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], skip: (f.page - 1) * PAGE, take: PAGE }),
+    const [groups, total] = await Promise.all([
+      this.prisma.archiveRefresh.groupBy({ by: ['cardId'], where, _max: { createdAt: true }, orderBy: [{ _max: { createdAt: 'desc' } }, { cardId: 'asc' }] }),
       this.prisma.archiveRefresh.count({ where }),
     ]);
-    return { items: rows.map((r) => this.view(r)), total, page: f.page, pages: Math.max(1, Math.ceil(total / PAGE)) };
+    const cardIds = groups.slice((f.page - 1) * PAGE, f.page * PAGE).map((g) => g.cardId);
+    const rows = cardIds.length
+      ? await this.prisma.archiveRefresh.findMany({ where: { AND: [where, { cardId: { in: cardIds } }] }, include: { card: { select: { code: true, name: true } } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }] })
+      : [];
+    const imgs = rows.length ? await this.prisma.archiveImage.findMany({ where: { id: { in: [...new Set(rows.map((r) => r.sourceId))] } }, select: { id: true, position: true, isCover: true } }) : [];
+    const img = new Map(imgs.map((i) => [i.id, i] as const));
+    const order = new Map(cardIds.map((id, k) => [id, k] as const));
+    const pos = (r: Row) => img.get(r.sourceId)?.position ?? Number.MAX_SAFE_INTEGER;
+    // Ổn định: sort giữ thứ tự mới → cũ khi cùng mẫu cùng ảnh.
+    rows.sort((a, b) => order.get(a.cardId)! - order.get(b.cardId)! || pos(a) - pos(b));
+    return {
+      items: rows.map((r) => ({ ...this.view(r), position: img.get(r.sourceId)?.position ?? null, isCover: img.get(r.sourceId)?.isCover ?? false })),
+      total,
+      cards: groups.length,
+      page: f.page,
+      pages: Math.max(1, Math.ceil(groups.length / PAGE)),
+    };
   }
 
   /** Các bản đã xong của một mẫu (xem trong chi tiết mẫu). */

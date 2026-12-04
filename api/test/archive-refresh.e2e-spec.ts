@@ -170,8 +170,14 @@ describe('Làm mới mẫu Trello bằng AI', () => {
     // Ảnh đang chờ: bỏ qua.
     expect((await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean', images: ['a1'] }).expect(201)).body).toEqual({ queued: 0, skipped: 1 });
     await idle();
-    const items = (await u.get('/api/board-archive/refresh?state=pending').expect(200)).body.items as { id: string; sourceId: string }[];
-    expect(items.map((i) => i.sourceId).sort()).toEqual(['a1', 'a2']);
+    const list = (await u.get('/api/board-archive/refresh?state=pending').expect(200)).body;
+    const items = list.items as { id: string; sourceId: string }[];
+    // Gom theo mẫu: một mẫu, các bản xếp theo thứ tự ảnh (ảnh bìa a2 ở vị trí 0 lên trước).
+    expect(list).toMatchObject({ total: 2, cards: 1, pages: 1 });
+    expect(list.items.map((i: { sourceId: string; position: number; isCover: boolean }) => [i.sourceId, i.position, i.isCover])).toEqual([
+      ['a2', 0, true],
+      ['a1', 1, false],
+    ]);
 
     // Giữ cả hai: mỗi ảnh gốc một bản giữ.
     await u.post('/api/board-archive/refresh/decide').send({ ids: items.map((i) => i.id), kept: true }).expect(200);

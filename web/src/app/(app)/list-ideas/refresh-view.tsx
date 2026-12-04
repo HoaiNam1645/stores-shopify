@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Modal } from "@/components/dialogs";
 import { usePreview } from "@/components/image-preview";
 import { api, ApiError } from "@/lib/api";
@@ -29,6 +29,9 @@ export interface RefreshItem {
   sourceFull: string;
   result: string | null;
   resultFull: string | null;
+  /** Thứ tự ảnh gốc trong mẫu (0 = đầu), chỉ có ở danh sách. */
+  position?: number | null;
+  isCover?: boolean;
 }
 export interface RefreshSummary {
   configured: boolean;
@@ -249,11 +252,56 @@ export function RefreshDialog({ ids, imageTotal, onClose, onDone }: { ids: strin
 }
 
 /** Cặp ảnh gốc / mới để xem phóng to, chuyển qua lại bằng ← →. */
+/** "Ảnh 2", "Ảnh 1 (bìa)". */
+export const imgLabel = (i: Pick<RefreshItem, "position" | "isCover">) => (i.position != null ? `Ảnh ${i.position + 1}${i.isCover ? " (bìa)" : ""}` : i.isCover ? "Ảnh bìa" : "Ảnh");
+
 function pairOf(i: RefreshItem) {
+  const tag = `${i.code} · ${imgLabel(i)}`;
   return [
-    { src: i.sourceFull, alt: `${i.code} gốc`, caption: `${i.code} · Gốc` },
-    ...(i.resultFull ? [{ src: i.resultFull, alt: `${i.code} mới`, caption: `${i.code} · Mới · ${modeText(i)}${i.width && i.height ? ` · ${i.width}×${i.height}` : ""}` }] : []),
+    { src: i.sourceFull, alt: `${i.code} ${imgLabel(i)} gốc`, caption: `${tag} · Gốc` },
+    ...(i.resultFull ? [{ src: i.resultFull, alt: `${i.code} ${imgLabel(i)} mới`, caption: `${tag} · Mới · ${modeText(i)}${i.width && i.height ? ` · ${i.width}×${i.height}` : ""}` }] : []),
   ];
+}
+
+interface Group {
+  cardId: string;
+  code: string;
+  name: string;
+  items: RefreshItem[];
+}
+
+/** Ảnh xem phóng to của cả mẫu: Gốc, Mới của từng ảnh; at[k] = vị trí ảnh gốc của bản thứ k. */
+function groupPairs(g: Group) {
+  const images: ReturnType<typeof pairOf> = [];
+  const at: number[] = [];
+  for (const i of g.items) {
+    at.push(images.length);
+    images.push(...pairOf(i));
+  }
+  return { images, at };
+}
+
+/** Tóm tắt trạng thái các bản của một mẫu: "2 chờ duyệt · 1 lỗi". */
+function GroupStatus({ items }: { items: RefreshItem[] }) {
+  const c = { wait: 0, run: 0, pending: 0, kept: 0, rejected: 0, failed: 0 };
+  for (const i of items) {
+    if (i.status === "QUEUED") c.wait++;
+    else if (i.status === "RUNNING") c.run++;
+    else if (i.status === "FAILED") c.failed++;
+    else if (i.kept === true) c.kept++;
+    else if (i.kept === false) c.rejected++;
+    else c.pending++;
+  }
+  return (
+    <>
+      {c.pending > 0 && <span className="chip chip-warning">{n(c.pending)} chờ duyệt</span>}
+      {c.run > 0 && <span className="chip chip-info">{n(c.run)} AI đang làm</span>}
+      {c.wait > 0 && <span className="chip chip-neutral">{n(c.wait)} chờ làm</span>}
+      {c.kept > 0 && <span className="chip chip-success">✓ {n(c.kept)} đã giữ</span>}
+      {c.rejected > 0 && <span className="chip chip-neutral">{n(c.rejected)} đã bỏ</span>}
+      {c.failed > 0 && <span className="chip chip-danger">{n(c.failed)} lỗi</span>}
+    </>
+  );
 }
 
 const STATES = [
@@ -280,11 +328,12 @@ export function RefreshView() {
   const [q, setQ] = useState("");
   const [version, setVersion] = useState(0);
   const [summary, setSummary] = useState<RefreshSummary | null>(null);
-  const [data, setData] = useState<{ key: string; items: RefreshItem[]; total: number; page: number; pages: number } | null>(null);
+  const [data, setData] = useState<{ key: string; items: RefreshItem[]; total: number; cards?: number; page: number; pages: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [open, setOpen] = useState<RefreshItem | null>(null);
+  /** Mẫu đang mở (cardId). */
+  const [open, setOpen] = useState<string | null>(null);
   const [retry, setRetry] = useState<RefreshItem | null>(null);
   const [retryNote, setRetryNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -297,7 +346,7 @@ export function RefreshView() {
       if (state) p.set("state", state);
       if (q) p.set("q", q);
       const [r, s] = await Promise.all([
-        api<{ items: RefreshItem[]; total: number; page: number; pages: number }>(`/board-archive/refresh?${p}`),
+        api<{ items: RefreshItem[]; total: number; cards?: number; page: number; pages: number }>(`/board-archive/refresh?${p}`),
         api<RefreshSummary>("/board-archive/refresh/summary"),
       ]);
       return { r: { key: k, ...r }, s };
@@ -335,7 +384,6 @@ export function RefreshView() {
       const r = await api<{ updated: number }>("/board-archive/refresh/decide", { body: { ids, kept } });
       setNotice(kept ? `Đã giữ ${n(r.updated)} bản làm mới.` : `Đã bỏ ${n(r.updated)} bản.`);
       setSelected(new Set());
-      setOpen(null);
       setVersion((v) => v + 1);
     } catch (err) {
       setError(errText(err, "Không cập nhật được"));
@@ -366,7 +414,6 @@ export function RefreshView() {
       await api(`/board-archive/refresh/${encodeURIComponent(retry.id)}/retry`, { body: { note: retryNote.trim() } });
       setNotice(`Đã gửi làm lại ${retry.code}.`);
       setRetry(null);
-      setOpen(null);
       setVersion((v) => v + 1);
     } catch (err) {
       setError(errText(err, "Không làm lại được"));
@@ -422,13 +469,33 @@ export function RefreshView() {
   const queued = sel.filter((i) => i.status === "QUEUED");
   const failedSel = sel.filter((i) => i.status === "FAILED");
   const allOnPage = items.length > 0 && items.every((i) => selected.has(i.id));
-  const toggle = (id: string) =>
+  // Gom theo mẫu (API trả các bản của một mẫu liền nhau, mẫu nằm trọn trong một trang).
+  const groups = useMemo(() => {
+    const m = new Map<string, Group>();
+    for (const i of data?.items ?? []) {
+      const g = m.get(i.cardId);
+      if (g) g.items.push(i);
+      else m.set(i.cardId, { cardId: i.cardId, code: i.code, name: i.name, items: [i] });
+    }
+    return [...m.values()];
+  }, [data?.items]);
+  const openGroup = open ? groups.find((g) => g.cardId === open) ?? null : null;
+  const selCards = groups.filter((g) => g.items.some((i) => selected.has(i.id))).length;
+  const toggleGroup = (g: Group) =>
     setSelected((s) => {
       const x = new Set(s);
-      if (x.has(id)) x.delete(id);
-      else x.add(id);
+      const on = g.items.every((i) => x.has(i.id));
+      for (const i of g.items) {
+        if (on) x.delete(i.id);
+        else x.add(i.id);
+      }
       return x;
     });
+  const showGroup = (g: Group, k = 0) => {
+    const { images, at } = groupPairs(g);
+    const i = g.items[k]!;
+    preview.open(images, at[k]! + (i.resultFull ? 1 : 0));
+  };
   const openRetry = (i: RefreshItem) => {
     setRetryNote(i.note ?? "");
     setRetry(i);
@@ -474,9 +541,9 @@ export function RefreshView() {
         <div className="ar-bulk">
           <label className="row small" style={{ gap: 6 }}>
             <input type="checkbox" checked={allOnPage} onChange={() => setSelected(allOnPage ? new Set() : new Set(items.map((i) => i.id)))} />
-            Chọn tất cả đang hiện ({items.length})
+            Chọn tất cả đang hiện ({n(groups.length)} mẫu)
           </label>
-          {sel.length > 0 && <span className="small">Đã chọn {n(sel.length)}</span>}
+          {sel.length > 0 && <span className="small">Đã chọn {n(selCards)} mẫu ({n(sel.length)} bản)</span>}
           {done.length > 0 && (
             <>
               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void decide(done.map((i) => i.id), true)}>Giữ {n(done.length)} bản</button>
@@ -500,40 +567,68 @@ export function RefreshView() {
         </div>
       ) : (
         <>
-          <p className="xs muted">Hiện {n(items.length)}/{n(data!.total)} bản</p>
-          <ul className="rf-grid" aria-label="Bản làm mới">
-            {items.map((i) => (
-              <li key={i.id} className={selected.has(i.id) ? "ar-card on" : "ar-card"}>
-                <button type="button" className="rf-pair" onClick={() => setOpen(i)} aria-label={`So sánh ${i.code}`}>
-                  <figure>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
-                    <img src={i.source} alt="" loading="lazy" />
-                    <figcaption>Gốc</figcaption>
-                  </figure>
-                  <figure>
-                    {i.result ? (
-                      // eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ
-                      <img src={i.result} alt="" loading="lazy" />
-                    ) : (
-                      <span className="rf-empty xs muted">{i.status === "FAILED" ? "Lỗi" : "Đang chờ AI…"}</span>
-                    )}
-                    <figcaption>Mới</figcaption>
-                  </figure>
-                </button>
-                <input type="checkbox" className="ar-check" aria-label={`Chọn ${i.code}`} checked={selected.has(i.id)} onChange={() => toggle(i.id)} />
-                <div className="ar-meta">
-                  <strong className="small row" style={{ gap: 6, flexWrap: "wrap" }}>{i.code} <StatusChip i={i} /></strong>
-                  <span className="xs muted ar-name" title={i.note ?? undefined}>{modeText(i)}{i.note ? ` · ${i.note}` : ""}</span>
-                  {i.error && <span className="xs" style={{ color: "var(--danger)", overflowWrap: "anywhere" }}>{i.error}</span>}
-                  <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-                    {i.status === "DONE" && i.kept !== true && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void decide([i.id], true)} aria-label={`Giữ ${i.code}`}>Giữ</button>}
-                    {i.status === "DONE" && i.kept !== false && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void decide([i.id], false)} aria-label={`Bỏ ${i.code}`}>Bỏ</button>}
-                    {(i.status === "DONE" || i.status === "FAILED") && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => openRetry(i)} aria-label={`Làm lại ${i.code}`}>Làm lại</button>}
-                    {i.status === "QUEUED" && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => void cancel([i.id])} aria-label={`Huỷ ${i.code}`}>Huỷ</button>}
+          <p className="xs muted">Hiện {n(groups.length)}/{n(data!.cards ?? groups.length)} mẫu ({n(items.length)}/{n(data!.total)} bản)</p>
+          <ul className="rf-grid" aria-label="Bản làm mới theo mẫu">
+            {groups.map((g) => {
+              const first = g.items[0]!;
+              const done = g.items.filter((i) => i.status === "DONE");
+              const toKeep = done.filter((i) => i.kept !== true);
+              const toDrop = done.filter((i) => i.kept !== false);
+              const failed = g.items.filter((i) => i.status === "FAILED");
+              const waiting = g.items.filter((i) => i.status === "QUEUED");
+              const on = g.items.every((i) => selected.has(i.id));
+              const modes = [...new Set(g.items.map((i) => `${modeText(i)}${i.note ? ` · ${i.note}` : ""}`))];
+              return (
+                <li key={g.cardId} className={on ? "ar-card on" : "ar-card"}>
+                  <button type="button" className="rf-pair" onClick={() => setOpen(g.cardId)} aria-label={`Xem ${g.code}`}>
+                    <figure>
+                      {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
+                      <img src={first.source} alt="" loading="lazy" />
+                      <figcaption>Gốc</figcaption>
+                    </figure>
+                    <figure>
+                      {first.result ? (
+                        // eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ
+                        <img src={first.result} alt="" loading="lazy" />
+                      ) : (
+                        <span className="rf-empty xs muted">{first.status === "FAILED" ? "Lỗi" : "Đang chờ AI…"}</span>
+                      )}
+                      <figcaption>Mới</figcaption>
+                    </figure>
+                    {g.items.length > 1 && <span className="rf-count">{n(g.items.length)} ảnh</span>}
+                  </button>
+                  {g.items.length > 1 && (
+                    <ul className="rf-strip" aria-label={`Ảnh của ${g.code}`}>
+                      {g.items.map((i, k) => (
+                        <li key={i.id}>
+                          <button type="button" className={`rf-thumb rf-thumb-${i.status === "FAILED" ? "bad" : i.kept === true ? "ok" : i.kept === false ? "off" : "wait"}`} onClick={() => showGroup(g, k)} title={`${imgLabel(i)}`} aria-label={`Xem ${g.code} ${imgLabel(i)}`}>
+                            {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
+                            <img src={i.result ?? i.source} alt="" loading="lazy" />
+                            <span>{i.position != null ? i.position + 1 : k + 1}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <input type="checkbox" className="ar-check" aria-label={`Chọn ${g.code}`} checked={on} onChange={() => toggleGroup(g)} />
+                  <div className="ar-meta">
+                    <strong className="small row" style={{ gap: 6, flexWrap: "wrap" }}>
+                      {g.code} {g.items.length === 1 ? <StatusChip i={first} /> : <GroupStatus items={g.items} />}
+                    </strong>
+                    <span className="xs muted ar-name" title={modes.join("\n")}>{modes[0]}{modes.length > 1 ? ` (+${modes.length - 1} kiểu khác)` : ""}</span>
+                    {g.items.length === 1 && first.error && <span className="xs" style={{ color: "var(--danger)", overflowWrap: "anywhere" }}>{first.error}</span>}
+                    <div className="row" style={{ gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                      {toKeep.length > 0 && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void decide(toKeep.map((i) => i.id), true)} aria-label={`Giữ ${g.code}`}>{g.items.length > 1 ? `Giữ ${n(toKeep.length)} ảnh` : "Giữ"}</button>}
+                      {toDrop.length > 0 && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void decide(toDrop.map((i) => i.id), false)} aria-label={`Bỏ ${g.code}`}>{g.items.length > 1 ? `Bỏ ${n(toDrop.length)}` : "Bỏ"}</button>}
+                      {g.items.length === 1 && (first.status === "DONE" || first.status === "FAILED") && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => openRetry(first)} aria-label={`Làm lại ${g.code}`}>Làm lại</button>}
+                      {g.items.length > 1 && failed.length > 0 && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void retryFailed(failed.map((i) => i.id))} aria-label={`Làm lại ảnh lỗi ${g.code}`}>Làm lại {n(failed.length)} lỗi</button>}
+                      {waiting.length > 0 && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => void cancel(waiting.map((i) => i.id))} aria-label={`Huỷ ${g.code}`}>Huỷ{g.items.length > 1 ? ` ${n(waiting.length)}` : ""}</button>}
+                      {g.items.length > 1 && <button type="button" className="btn btn-sm" onClick={() => setOpen(g.cardId)}>Xem từng ảnh</button>}
+                    </div>
                   </div>
-                </div>
-              </li>
-            ))}
+                </li>
+              );
+            })}
           </ul>
           {data!.page < data!.pages && (
             <div className="row" style={{ justifyContent: "center" }}>
@@ -543,39 +638,62 @@ export function RefreshView() {
         </>
       )}
 
-      <Modal open={!!open} title={open ? `${open.code} · ${modeText(open)}` : ""} onClose={() => setOpen(null)} wide>
-        {open && (
-          <div className="stack" style={{ gap: 12 }}>
-            <div className="rf-compare">
-              <figure>
-                <button type="button" className="img-btn" title="Xem ảnh gốc" aria-label="Xem ảnh gốc" onClick={() => preview.open(pairOf(open), 0)}>
-                  {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
-                  <img src={open.sourceFull} alt={`${open.code} gốc`} />
-                </button>
-                <figcaption className="xs muted">Gốc</figcaption>
-              </figure>
-              <figure>
-                {open.resultFull ? (
-                  <button type="button" className="img-btn" title="Xem ảnh mới" aria-label="Xem ảnh mới" onClick={() => preview.open(pairOf(open), 1)}>
-                    {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
-                    <img src={open.resultFull} alt={`${open.code} mới`} />
-                  </button>
-                ) : (
-                  <span className="rf-empty small muted">{open.status === "FAILED" ? open.error : "Đang chờ AI…"}</span>
-                )}
-                <figcaption className="xs muted">Mới{open.width && open.height ? ` · ${open.width}×${open.height}` : ""}{open.costUsd != null ? ` · ${usd(open.costUsd)}` : ""}</figcaption>
-              </figure>
+      <Modal open={!!openGroup} title={openGroup ? `${openGroup.code} · ${n(openGroup.items.length)} ảnh` : ""} onClose={() => setOpen(null)} wide>
+        {openGroup && (() => {
+          const g = openGroup;
+          const done = g.items.filter((i) => i.status === "DONE");
+          const toKeep = done.filter((i) => i.kept !== true);
+          const toDrop = done.filter((i) => i.kept !== false);
+          return (
+            <div className="stack" style={{ gap: 12 }}>
+              <p className="small" style={{ overflowWrap: "anywhere", margin: 0 }}>{g.name}</p>
+              <ol className="rf-rows" aria-label={`Các ảnh của ${g.code}`}>
+                {g.items.map((i, k) => (
+                  <li key={i.id} className="rf-row">
+                    <div className="row small" style={{ gap: 8, flexWrap: "wrap", justifyContent: "space-between" }}>
+                      <span className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+                        <strong>{imgLabel(i)}</strong> <StatusChip i={i} />
+                        <span className="xs muted">{modeText(i)}{i.note ? ` · ${i.note}` : ""}</span>
+                      </span>
+                      <span className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+                        {i.resultFull && <a className="btn btn-sm" href={i.resultFull} download={`${i.code}-${(i.position ?? k) + 1}${i.year ? `-${i.year}` : ""}.png`}>Tải</a>}
+                        {(i.status === "DONE" || i.status === "FAILED") && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => openRetry(i)} aria-label={`Làm lại ${imgLabel(i)}`}>Làm lại</button>}
+                        {i.status === "QUEUED" && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => void cancel([i.id])} aria-label={`Huỷ ${imgLabel(i)}`}>Huỷ</button>}
+                        {i.status === "DONE" && i.kept !== false && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void decide([i.id], false)} aria-label={`Bỏ ${imgLabel(i)}`}>Bỏ</button>}
+                        {i.status === "DONE" && i.kept !== true && <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void decide([i.id], true)} aria-label={`Giữ ${imgLabel(i)}`}>Giữ</button>}
+                      </span>
+                    </div>
+                    <div className="rf-compare">
+                      <figure>
+                        <button type="button" className="img-btn" title="Xem ảnh gốc" aria-label={`Xem ${imgLabel(i)} gốc`} onClick={() => preview.open(groupPairs(g).images, groupPairs(g).at[k]!)}>
+                          {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
+                          <img src={i.sourceFull} alt={`${i.code} ${imgLabel(i)} gốc`} loading="lazy" />
+                        </button>
+                        <figcaption className="xs muted">Gốc</figcaption>
+                      </figure>
+                      <figure>
+                        {i.resultFull ? (
+                          <button type="button" className="img-btn" title="Xem ảnh mới" aria-label={`Xem ${imgLabel(i)} mới`} onClick={() => showGroup(g, k)}>
+                            {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
+                            <img src={i.resultFull} alt={`${i.code} ${imgLabel(i)} mới`} loading="lazy" />
+                          </button>
+                        ) : (
+                          <span className="rf-empty small muted">{i.status === "FAILED" ? i.error : "Đang chờ AI…"}</span>
+                        )}
+                        <figcaption className="xs muted">Mới{i.width && i.height ? ` · ${i.width}×${i.height}` : ""}{i.costUsd != null ? ` · ${usd(i.costUsd)}` : ""}</figcaption>
+                      </figure>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <div className="modal-actions">
+                {toDrop.length > 1 && <button type="button" className="btn" disabled={busy} onClick={() => void decide(toDrop.map((i) => i.id), false)}>Bỏ tất cả {n(toDrop.length)}</button>}
+                {toKeep.length > 1 && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide(toKeep.map((i) => i.id), true)}>Giữ tất cả {n(toKeep.length)}</button>}
+                <button type="button" className="btn" onClick={() => setOpen(null)}>Đóng</button>
+              </div>
             </div>
-            <p className="small" style={{ overflowWrap: "anywhere" }}>{open.name}{open.note ? <><br /><span className="muted">Ghi chú: {open.note}</span></> : null}</p>
-            <div className="modal-actions">
-              {open.resultFull && <a className="btn" href={open.resultFull} download={`${open.code}${open.year ? `-${open.year}` : ""}.png`}>Tải ảnh mới</a>}
-              {(open.status === "DONE" || open.status === "FAILED") && <button type="button" className="btn" disabled={busy} onClick={() => openRetry(open)}>Làm lại</button>}
-              {open.status === "DONE" && open.kept !== false && <button type="button" className="btn" disabled={busy} onClick={() => void decide([open.id], false)}>Bỏ</button>}
-              {open.status === "DONE" && open.kept !== true && <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide([open.id], true)}>Giữ</button>}
-              <button type="button" className="btn" onClick={() => setOpen(null)}>Đóng</button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {preview.node}
