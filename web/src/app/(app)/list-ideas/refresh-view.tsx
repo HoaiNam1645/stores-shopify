@@ -18,6 +18,8 @@ export interface RefreshItem {
   kept: boolean | null;
   width: number | null;
   height: number | null;
+  /** Chi phí AI (USD) của lần làm này; null = chưa chạy / không đo được. */
+  costUsd: number | null;
   createdAt: string;
   finishedAt: string | null;
   source: string;
@@ -29,11 +31,16 @@ export interface RefreshSummary {
   configured: boolean;
   model: string | null;
   defaultYear: number;
+  /** Hàng đợi tạm dừng (key sai, hết tiền…). */
+  paused: { reason: string; at: string } | null;
   counts: { queued: number; running: number; pending: number; kept: number; rejected: number; failed: number };
+  /** perImageUsd: trung bình các bản đã đo, measured = false thì là mức ước tính mặc định. */
+  cost: { totalUsd: number; images: number; perImageUsd: number; measured: boolean };
 }
 
 const errText = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 const n = (v: number) => v.toLocaleString("vi-VN");
+export const usd = (v: number) => `${v.toLocaleString("vi-VN", { minimumFractionDigits: v < 1 ? 3 : 2, maximumFractionDigits: v < 1 ? 3 : 2 })} USD`;
 
 export function modeText(i: Pick<RefreshItem, "mode" | "year">): string {
   return i.mode === "year" ? `Đổi năm → ${i.year}` : i.mode === "clean" ? "Xoá ngày tháng" : "Theo yêu cầu";
@@ -45,6 +52,7 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
   const [mode, setMode] = useState<"year" | "clean" | "custom">("year");
   const [year, setYear] = useState("");
   const [note, setNote] = useState("");
+  const [again, setAgain] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -64,9 +72,10 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
     setPending(true);
     setError(null);
     try {
-      const r = await api<{ queued: number; skipped: number }>("/board-archive/refresh", { body: { ids, mode, year: mode === "year" ? Number(year) : undefined, note: note.trim() || undefined } });
+      const r = await api<{ queued: number; skipped: number }>("/board-archive/refresh", { body: { ids, mode, year: mode === "year" ? Number(year) : undefined, note: note.trim() || undefined, again } });
       onDone(r.queued, r.skipped);
       setNote("");
+      setAgain(false);
     } catch (err) {
       setError(errText(err, "Không tạo được yêu cầu làm mới"));
     } finally {
@@ -85,7 +94,7 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
           <legend className="small"><strong>Cách làm mới</strong></legend>
           <label className="rf-mode">
             <input type="radio" name="rf-mode" checked={mode === "year"} onChange={() => setMode("year")} />
-            <span><strong>Đổi năm</strong><span className="xs muted">Thay mọi năm in trên thiết kế (2021, 2022…) bằng năm mới; lịch có lưới ngày thì vẽ lại lưới theo năm mới.</span></span>
+            <span><strong>Đổi năm</strong><span className="xs muted">Dịch mọi năm in trên thiết kế lên năm mới, giữ khoảng cách giữa các năm (lịch 2022-2023 → {/^\d{4}$/.test(year) ? `${year}-${Number(year) + 1}` : "năm mới"}); lịch có lưới ngày thì vẽ lại lưới theo năm mới.</span></span>
           </label>
           <label className="rf-mode">
             <input type="radio" name="rf-mode" checked={mode === "clean"} onChange={() => setMode("clean")} />
@@ -107,6 +116,17 @@ export function RefreshDialog({ ids, onClose, onDone }: { ids: string[] | null; 
           <textarea id="rf-note" className="input" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Ví dụ: giữ nguyên chữ tên khách, nền sáng hơn một chút" />
           <span className="hint">AI làm trên ảnh bìa của mỗi mẫu; ảnh gốc giữ nguyên. Kết quả vào mục “Làm mới” để duyệt. Mỗi ảnh tốn phí AI.</span>
         </div>
+        <label className="small" style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+          <input type="checkbox" checked={again} onChange={(e) => setAgain(e.target.checked)} style={{ flex: "none", marginTop: 3 }} />
+          <span>Làm cả mẫu đã có bản AI (chờ duyệt / đã giữ). Mặc định bỏ qua để không tốn phí lần nữa.</span>
+        </label>
+        {summary?.paused && <div role="alert" className="alert alert-warning">Hàng đợi AI đang tạm dừng: {summary.paused.reason}. Yêu cầu mới vẫn vào hàng đợi, chạy khi bấm “Chạy tiếp” ở mục Làm mới.</div>}
+        {summary && ids && (
+          <p className="small" data-testid="rf-estimate">
+            Ước tính tối đa <strong>≈ {usd(ids.length * summary.cost.perImageUsd)}</strong> ({n(ids.length)} ảnh × {usd(summary.cost.perImageUsd)}
+            {summary.cost.measured ? `, trung bình ${n(summary.cost.images)} ảnh đã làm` : ", mức ước tính khi chưa có ảnh nào"}). Mẫu bị bỏ qua không tốn phí.
+          </p>
+        )}
         {error && <div role="alert" className="alert alert-danger">{error}</div>}
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose} disabled={pending}>Huỷ</button>
@@ -238,6 +258,35 @@ export function RefreshView() {
     }
   }
 
+  async function resume() {
+    setBusy(true);
+    setError(null);
+    try {
+      await api("/board-archive/refresh/resume", { body: {} });
+      setNotice("Đã cho hàng đợi chạy tiếp.");
+      setVersion((v) => v + 1);
+    } catch (err) {
+      setError(errText(err, "Không chạy tiếp được"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retryFailed(ids?: string[]) {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await api<{ queued: number; skipped: number }>("/board-archive/refresh/retry-failed", { body: ids ? { ids } : {} });
+      setNotice(`Đã gửi làm lại ${n(r.queued)} bản lỗi${r.skipped ? ` (bỏ qua ${n(r.skipped)} mẫu đang có bản chờ)` : ""}.`);
+      setSelected(new Set());
+      setVersion((v) => v + 1);
+    } catch (err) {
+      setError(errText(err, "Không làm lại được"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function loadMore() {
     if (!data) return;
     try {
@@ -253,6 +302,7 @@ export function RefreshView() {
   const sel = items.filter((i) => selected.has(i.id));
   const done = sel.filter((i) => i.status === "DONE");
   const queued = sel.filter((i) => i.status === "QUEUED");
+  const failedSel = sel.filter((i) => i.status === "FAILED");
   const allOnPage = items.length > 0 && items.every((i) => selected.has(i.id));
   const toggle = (id: string) =>
     setSelected((s) => {
@@ -274,7 +324,16 @@ export function RefreshView() {
       <p className="small muted">
         Chọn mẫu trong “Kho mẫu” rồi bấm “Làm mới bằng AI”. AI sửa ảnh bìa (đổi năm, xoá ngày tháng…); bạn so sánh với ảnh gốc rồi giữ hoặc bỏ. Mỗi mẫu giữ một bản.
         {working > 0 && <strong> · Đang làm {n(working)} ảnh</strong>}
+        {summary && summary.cost.images > 0 && (
+          <span data-testid="rf-cost"> · Đã tốn <strong>{usd(summary.cost.totalUsd)}</strong> cho {n(summary.cost.images)} ảnh (trung bình {usd(summary.cost.perImageUsd)}/ảnh)</span>
+        )}
       </p>
+      {summary?.paused && (
+        <div role="alert" className="alert alert-warning row" style={{ gap: 10, flexWrap: "wrap", justifyContent: "space-between" }}>
+          <span style={{ overflowWrap: "anywhere" }}>Hàng đợi AI tạm dừng: {summary.paused.reason}. Sửa key / nạp tiền OpenAI xong thì bấm chạy tiếp.</span>
+          <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void resume()}>Chạy tiếp</button>
+        </div>
+      )}
 
       <div className="tabs" role="tablist" aria-label="Trạng thái làm mới">
         {STATES.map((s) => (
@@ -305,6 +364,10 @@ export function RefreshView() {
               <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void decide(done.map((i) => i.id), true)}>Giữ {n(done.length)} bản</button>
               <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void decide(done.map((i) => i.id), false)}>Bỏ {n(done.length)} bản</button>
             </>
+          )}
+          {failedSel.length > 0 && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void retryFailed(failedSel.map((i) => i.id))}>Làm lại {n(failedSel.length)} bản lỗi</button>}
+          {state === "failed" && failedSel.length === 0 && summary && summary.counts.failed > 0 && (
+            <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void retryFailed()}>Làm lại tất cả {n(summary.counts.failed)} bản lỗi</button>
           )}
           {queued.length > 0 && <button type="button" className="btn btn-sm btn-danger" disabled={busy} onClick={() => void cancel(queued.map((i) => i.id))}>Huỷ {n(queued.length)} bản chưa làm</button>}
         </div>
@@ -382,7 +445,7 @@ export function RefreshView() {
                 ) : (
                   <span className="rf-empty small muted">{open.status === "FAILED" ? open.error : "Đang chờ AI…"}</span>
                 )}
-                <figcaption className="xs muted">Mới{open.width && open.height ? ` · ${open.width}×${open.height}` : ""}</figcaption>
+                <figcaption className="xs muted">Mới{open.width && open.height ? ` · ${open.width}×${open.height}` : ""}{open.costUsd != null ? ` · ${usd(open.costUsd)}` : ""}</figcaption>
               </figure>
             </div>
             <p className="small" style={{ overflowWrap: "anywhere" }}>{open.name}{open.note ? <><br /><span className="muted">Ghi chú: {open.note}</span></> : null}</p>

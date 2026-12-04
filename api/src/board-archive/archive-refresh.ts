@@ -9,9 +9,12 @@ const KEEP =
 export function refreshPrompt(mode: RefreshMode, year: number | null, note: string | null): string {
   const parts: string[] = ['This image is a print design (artwork for a printed product).'];
   if (mode === 'year') {
+    const y = year ?? new Date().getFullYear();
     parts.push(
-      `Update it to the year ${year}: replace every printed year (for example 2019, 2020, 2021, 2022, 2023, 2024 or 2025) with ${year}, matching the original font, size, color, effects and position of each replaced number.`,
-      `If the design contains a calendar grid of dates, redraw the grid so every date falls on the correct weekday for the same month in ${year}, keeping the original grid style.`,
+      `Update it to a ${y} edition by shifting every printed year forward by the same amount: the earliest year shown becomes ${y} and every other year keeps its distance from it. ` +
+        `For example a range "2022-2023" becomes "${y}-${y + 1}", "2022/23" becomes "${y}/${String((y + 1) % 100).padStart(2, '0')}", and a year split into stacked parts such as "20" above "22" is updated the same way. ` +
+        'Match the original font, size, color, effects and position of each replaced number.',
+      `If the design contains calendar grids of dates, redraw each grid so every date falls on the correct weekday for the same month in its shifted year, keeping the original grid style.`,
     );
   } else if (mode === 'clean') {
     parts.push(
@@ -24,18 +27,46 @@ export function refreshPrompt(mode: RefreshMode, year: number | null, note: stri
   return parts.join('\n');
 }
 
+const MIN_PX = 655_360;
+const MAX_PX = 3_686_400;
+const MAX_EDGE = 2560;
+
 /**
- * Kích thước ảnh ra giữ đúng tỉ lệ ảnh gốc: hai cạnh chia hết cho 16, tỉ lệ trong 1:3…3:1, không quá 2560 px mỗi cạnh
- * và ~3,7 MP (ngưỡng ổn định của model). Không rõ kích thước hoặc tỉ lệ quá dài thì để model tự chọn ("auto").
+ * Kích thước ảnh ra: giữ đúng tỉ lệ và không phóng to hơn ảnh gốc (phí AI tính theo kích thước ảnh ra; phóng to không nét thêm).
+ * Hai cạnh chia hết cho 16, tỉ lệ trong 1:3…3:1, không quá 2560 px mỗi cạnh và ~3,7 MP (ngưỡng ổn định của model),
+ * ảnh nhỏ thì nâng lên tối thiểu ~0,66 MP. Không rõ kích thước hoặc tỉ lệ quá dài thì để model tự chọn ("auto").
  */
 export function refreshSize(width: number | null, height: number | null): string {
   if (!width || !height || width <= 0 || height <= 0) return 'auto';
   const ratio = width / height;
   if (ratio > 3 || ratio < 1 / 3) return 'auto';
-  const scale = Math.min(2560 / Math.max(width, height), Math.sqrt(3_686_400 / (width * height)));
-  const r16 = (v: number) => Math.max(256, Math.floor((v * scale) / 16) * 16);
+  const px = width * height;
+  const scale = Math.min(1, MAX_EDGE / Math.max(width, height), Math.sqrt(MAX_PX / px));
+  const up = px * scale * scale < MIN_PX;
+  const s = up ? Math.sqrt(MIN_PX / px) : scale;
+  const r16 = (v: number) => (up ? Math.ceil((v * s) / 16) : Math.floor((v * s) / 16)) * 16;
   return `${r16(width)}x${r16(height)}`;
 }
+
+/** Số token một lần gọi AI (usage trong kết quả trả về). */
+export interface AiUsage {
+  inputTokens: number;
+  outputTokens: number;
+  /** Phần token đầu vào là ảnh (còn lại là chữ). */
+  imageInputTokens: number;
+}
+
+/** Giá USD cho 1 triệu token (bảng giá OpenAI, dòng model ảnh gpt-image-2.x, 12/2026). */
+export const AI_PRICE = { textIn: 5, imageIn: 8, out: 30 } as const;
+
+/** Chi phí USD một lần gọi. */
+export function refreshCost(u: AiUsage): number {
+  const text = Math.max(0, u.inputTokens - u.imageInputTokens);
+  return (text * AI_PRICE.textIn + u.imageInputTokens * AI_PRICE.imageIn + u.outputTokens * AI_PRICE.out) / 1_000_000;
+}
+
+/** Ước tính mỗi ảnh khi chưa có bản nào đo được (ảnh ~1 MP, chất lượng high). */
+export const DEFAULT_COST_PER_IMAGE = 0.06;
 
 export const refreshKeyOf = (cardId: string, id: string) => `archive/${cardId}/refresh/${id}.png`;
 export const refreshThumbKeyOf = (cardId: string, id: string) => `archive/${cardId}/refresh/${id}.thumb.webp`;

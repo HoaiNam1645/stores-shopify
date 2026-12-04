@@ -43,15 +43,15 @@ describe('Làm mới mẫu Trello bằng AI', () => {
     await idle();
 
     expect(ctx.ai.calls).toHaveLength(2);
-    const c1 = ctx.ai.calls.find((c) => c.size.startsWith('2'))!; // ảnh bìa c1 là 1200×900 → 4:3
-    expect(c1.size).toBe('2208x1648');
+    const c1 = ctx.ai.calls.find((c) => c.size.startsWith('1200'))!; // ảnh bìa c1 là 1200×900: giữ kích thước gốc
+    expect(c1.size).toBe('1200x896');
     expect(c1.prompt).toContain('2027');
     expect(c1.prompt).toContain('chữ năm màu vàng');
 
     const pending = (await u.get('/api/board-archive/refresh?state=pending').expect(200)).body;
     expect(pending.total).toBe(2);
     const item = pending.items.find((i: { code: string }) => i.code === 'FMP125');
-    expect(item).toMatchObject({ status: 'DONE', mode: 'year', year: 2027, kept: null, source: '/api/board-archive/images/a2?size=thumb', width: 2208, height: 1648 });
+    expect(item).toMatchObject({ status: 'DONE', mode: 'year', year: 2027, kept: null, source: '/api/board-archive/images/a2?size=thumb', width: 1200, height: 896, costUsd: expect.closeTo(0.111, 6) });
     const full = await u.get(item.resultFull).expect(200);
     expect(full.headers['content-type']).toBe('image/png');
     expect((await u.get(item.result).expect(200)).headers['content-type']).toBe('image/webp');
@@ -59,7 +59,17 @@ describe('Làm mới mẫu Trello bằng AI', () => {
     const other = pending.items.find((i: { code: string }) => i.code === 'SPT7');
     await u.post('/api/board-archive/refresh/decide').send({ ids: [item.id], kept: true }).expect(200);
     await u.post('/api/board-archive/refresh/decide').send({ ids: [other.id], kept: false }).expect(200);
-    expect((await u.get('/api/board-archive/refresh/summary').expect(200)).body.counts).toMatchObject({ pending: 0, kept: 1, rejected: 1 });
+    const sum = (await u.get('/api/board-archive/refresh/summary').expect(200)).body;
+    expect(sum.counts).toMatchObject({ pending: 0, kept: 1, rejected: 1 });
+    expect(sum.cost).toMatchObject({ images: 2, measured: true, totalUsd: expect.closeTo(0.222, 6), perImageUsd: expect.closeTo(0.111, 6) });
+    expect(sum.paused).toBeNull();
+
+    // Mẫu đã có bản AI (giữ / bỏ chưa tính): mặc định bỏ qua, chọn làm lại thì làm.
+    expect((await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean' }).expect(201)).body).toEqual({ queued: 0, skipped: 1 });
+    expect((await u.post('/api/board-archive/refresh').send({ ids: ['c2'], mode: 'clean' }).expect(201)).body).toEqual({ queued: 1, skipped: 0 }); // bản c2 đã bỏ
+    expect((await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean', again: true }).expect(201)).body).toEqual({ queued: 1, skipped: 0 });
+    await idle();
+    await ctx.prisma.archiveRefresh.deleteMany({ where: { mode: 'clean' } });
 
     const done = (await u.get('/api/board-archive/cards?refreshed=1').expect(200)).body;
     expect(done.cards.map((c: { code: string; refreshed: string }) => [c.code, c.refreshed])).toEqual([['FMP125', `/api/board-archive/refresh/images/${item.id}?size=thumb`]]);
@@ -77,7 +87,8 @@ describe('Làm mới mẫu Trello bằng AI', () => {
     expect(failed.error).toContain('rate limit');
 
     const again = (await u.post(`/api/board-archive/refresh/${failed.id}/retry`).send({ note: 'giữ nền giấy' }).expect(201)).body.item;
-    await u.post(`/api/board-archive/refresh/${failed.id}/retry`).send({}).expect(400); // đang có bản chờ
+    await u.post(`/api/board-archive/refresh/${failed.id}/retry`).send({}).expect(404); // bản lỗi đã được thay bằng bản mới
+    await u.post(`/api/board-archive/refresh/${again.id}/retry`).send({}).expect(400); // đang có bản chờ
     await idle();
     expect(ctx.ai.calls.at(-1)!.prompt).toContain('giữ nền giấy');
     expect(ctx.ai.calls.at(-1)!.prompt).toContain('Remove every date-related element');
@@ -107,5 +118,46 @@ describe('Làm mới mẫu Trello bằng AI', () => {
     expect(await storage.exists(row.storageKey!)).toBe(false);
     expect(await ctx.prisma.archiveRefresh.count({ where: { cardId: 'c1' } })).toBe(0);
     await u.get(`/api/board-archive/refresh/images/${third.id}`).expect(404);
+  });
+
+  it('giới hạn tốc độ: chờ rồi tự chạy lại; hết tiền: tạm dừng cả hàng đợi tới khi chạy tiếp; làm lại hàng loạt bản lỗi', async () => {
+    const u = await setup();
+    ctx.ai.failures = [{ message: 'Rate limit reached', kind: 'rate', retryAfter: 0.05 }];
+    await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'clean' }).expect(201);
+    await idle();
+    expect(ctx.ai.calls).toHaveLength(2);
+    expect((await u.get('/api/board-archive/refresh/summary').expect(200)).body.counts).toMatchObject({ pending: 1, failed: 0 });
+
+    // Hết tiền: bản quay về hàng đợi, không chạy bản nào nữa.
+    ctx.ai.calls = [];
+    ctx.ai.failures = [{ message: 'You exceeded your current quota', kind: 'stop' }];
+    await u.post('/api/board-archive/refresh').send({ ids: ['c2'], mode: 'clean' }).expect(201);
+    await idle();
+    let sum = (await u.get('/api/board-archive/refresh/summary').expect(200)).body;
+    expect(sum.paused.reason).toContain('quota');
+    expect(sum.counts).toMatchObject({ queued: 1, failed: 0 });
+    await u.post('/api/board-archive/refresh').send({ ids: ['c1'], mode: 'year', year: 2027, again: true }).expect(201);
+    await idle();
+    expect(ctx.ai.calls).toHaveLength(1);
+    expect((await u.post('/api/board-archive/refresh/resume').expect(200)).body).toEqual({ resumed: true });
+    await idle();
+    sum = (await u.get('/api/board-archive/refresh/summary').expect(200)).body;
+    expect(sum.paused).toBeNull();
+    expect(sum.counts).toMatchObject({ queued: 0, running: 0, pending: 3 });
+
+    // Lỗi riêng từng ảnh: làm lại hàng loạt, bản lỗi cũ biến mất khỏi mục “Lỗi”.
+    await ctx.prisma.archiveRefresh.deleteMany({});
+    ctx.ai.failures = [{ message: 'moderation_blocked' }, { message: 'moderation_blocked' }];
+    await u.post('/api/board-archive/refresh').send({ ids: ['c1', 'c2'], mode: 'year', year: 2027, note: 'giữ màu' }).expect(201);
+    await idle();
+    expect((await u.get('/api/board-archive/refresh?state=failed').expect(200)).body.total).toBe(2);
+    ctx.ai.calls = [];
+    expect((await u.post('/api/board-archive/refresh/retry-failed').send({}).expect(201)).body).toEqual({ queued: 2, skipped: 0 });
+    await idle();
+    expect(ctx.ai.calls).toHaveLength(2);
+    expect(ctx.ai.calls.every((c) => c.prompt.includes('giữ màu') && c.prompt.includes('2027'))).toBe(true);
+    expect((await u.get('/api/board-archive/refresh?state=failed').expect(200)).body.total).toBe(0);
+    expect((await u.get('/api/board-archive/refresh?state=pending').expect(200)).body.total).toBe(2);
+    expect((await u.post('/api/board-archive/refresh/retry-failed').send({}).expect(201)).body).toEqual({ queued: 0, skipped: 0 });
   });
 });

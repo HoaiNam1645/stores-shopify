@@ -24,21 +24,21 @@ enum StoreStatus {
 }
 
 model User {
-  id                 String        @id @default(uuid())
-  email              String        @unique
+  id                 String          @id @default(uuid())
+  email              String          @unique
   name               String
-  passwordHash       String        @map("password_hash")
-  role               Role          @default(USER)
-  status             UserStatus    @default(ACTIVE)
+  passwordHash       String          @map("password_hash")
+  role               Role            @default(USER)
+  status             UserStatus      @default(ACTIVE)
   /// Bắt đổi mật khẩu ở lần đăng nhập kế tiếp (mật khẩu tạm do Admin cấp).
-  mustChangePassword Boolean       @default(true) @map("must_change_password")
+  mustChangePassword Boolean         @default(true) @map("must_change_password")
   /// Tăng khi khoá, đặt lại mật khẩu, đổi role, đổi mật khẩu: mọi phiên cũ hết hiệu lực.
-  tokenVersion       Int           @default(0) @map("token_version")
-  failedLoginCount   Int           @default(0) @map("failed_login_count")
-  loginLockedUntil   DateTime?     @map("login_locked_until")
-  lastLoginAt        DateTime?     @map("last_login_at")
-  createdAt          DateTime      @default(now()) @map("created_at")
-  updatedAt          DateTime      @updatedAt @map("updated_at")
+  tokenVersion       Int             @default(0) @map("token_version")
+  failedLoginCount   Int             @default(0) @map("failed_login_count")
+  loginLockedUntil   DateTime?       @map("login_locked_until")
+  lastLoginAt        DateTime?       @map("last_login_at")
+  createdAt          DateTime        @default(now()) @map("created_at")
+  updatedAt          DateTime        @updatedAt @map("updated_at")
   storeMemberships   StoreMember[]
   bannedKeywords     BannedKeyword[]
   listings           Listing[]
@@ -50,34 +50,34 @@ model User {
 }
 
 model Store {
-  id              String        @id @default(uuid())
-  name            String
+  id                  String               @id @default(uuid())
+  name                String
   /// Luôn ở dạng xxx.myshopify.com
-  domain          String        @unique
-  clientId        String        @map("client_id")
-  clientSecretEnc String        @map("client_secret_enc")
-  accessTokenEnc  String?       @map("access_token_enc")
-  tokenExpiresAt  DateTime?     @map("token_expires_at")
-  status          StoreStatus   @default(CONNECTED)
-  shopName        String?       @map("shop_name")
-  currency        String?
-  timezone        String?
-  themeName       String?       @map("theme_name")
-  grantedScopes   String[]      @map("granted_scopes")
-  missingScopes   String[]      @map("missing_scopes")
-  productsCount   Int?          @map("products_count")
-  ordersToday     Int?          @map("orders_today")
-  lastCheckedAt   DateTime?     @map("last_checked_at")
-  lastError       String?       @map("last_error")
-  createdAt       DateTime      @default(now()) @map("created_at")
-  updatedAt       DateTime      @updatedAt @map("updated_at")
-  members         StoreMember[]
-  listingTargets  ListingTarget[]
+  domain              String               @unique
+  clientId            String               @map("client_id")
+  clientSecretEnc     String               @map("client_secret_enc")
+  accessTokenEnc      String?              @map("access_token_enc")
+  tokenExpiresAt      DateTime?            @map("token_expires_at")
+  status              StoreStatus          @default(CONNECTED)
+  shopName            String?              @map("shop_name")
+  currency            String?
+  timezone            String?
+  themeName           String?              @map("theme_name")
+  grantedScopes       String[]             @map("granted_scopes")
+  missingScopes       String[]             @map("missing_scopes")
+  productsCount       Int?                 @map("products_count")
+  ordersToday         Int?                 @map("orders_today")
+  lastCheckedAt       DateTime?            @map("last_checked_at")
+  lastError           String?              @map("last_error")
+  createdAt           DateTime             @default(now()) @map("created_at")
+  updatedAt           DateTime             @updatedAt @map("updated_at")
+  members             StoreMember[]
+  listingTargets      ListingTarget[]
   /// Thống kê: lần kéo số gần nhất, lỗi gần nhất, ngày sớm nhất đã có số.
-  analyticsSyncedAt DateTime?      @map("analytics_synced_at")
-  analyticsError    String?        @map("analytics_error")
-  analyticsFrom     DateTime?      @map("analytics_from") @db.Date
-  analyticsDaily    AnalyticsDaily[]
+  analyticsSyncedAt   DateTime?            @map("analytics_synced_at")
+  analyticsError      String?              @map("analytics_error")
+  analyticsFrom       DateTime?            @map("analytics_from") @db.Date
+  analyticsDaily      AnalyticsDaily[]
   analyticsBreakdowns AnalyticsBreakdown[]
 
   @@map("stores")
@@ -103,26 +103,26 @@ enum TemplateStatus {
 }
 
 model Template {
-  id          String         @id @default(uuid())
+  id          String             @id @default(uuid())
   name        String
   /// Mã ngắn, duy nhất, dùng trong SKU qua {{template}}.
-  code        String         @unique
+  code        String             @unique
   /// Loại tự do (Áo, Cốc, Lịch…), không cố định danh sách.
-  kind        String         @default("")
-  notes       String         @default("")
-  status      TemplateStatus @default(ACTIVE)
+  kind        String             @default("")
+  notes       String             @default("")
+  status      TemplateStatus     @default(ACTIVE)
   /// Cấu hình đầy đủ, kiểm tra bằng templateConfigSchema (api/src/templates/template-config.ts).
   config      Json
   /// Tăng mỗi lần lưu; chống ghi đè khi hai Admin cùng sửa.
-  version     Int            @default(1)
+  version     Int                @default(1)
   /// Số thứ tự sản phẩm đã đăng từ template; sinh {{product}} trong SKU (0001, 0002…).
-  productSeq  Int            @default(0) @map("product_seq")
+  productSeq  Int                @default(0) @map("product_seq")
   listings    Listing[]
   batchItems  ListingBatchItem[]
-  createdById String?        @map("created_by_id")
-  updatedById String?        @map("updated_by_id")
-  createdAt   DateTime       @default(now()) @map("created_at")
-  updatedAt   DateTime       @updatedAt @map("updated_at")
+  createdById String?            @map("created_by_id")
+  updatedById String?            @map("updated_by_id")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
 
   @@index([status])
   @@map("templates")
@@ -334,16 +334,16 @@ model FxRate {
 /// Ideas: shop TikTok của team (bản lưu từ Feline, chỉ thay khi đồng bộ).
 model IdeaStore {
   /// store_id bên Feline.
-  id            Int       @id
-  storeName     String?   @map("store_name")
-  shopCode      String    @map("shop_code")
-  hasToken      Boolean   @map("has_token")
-  productCount  Int       @default(0) @map("product_count")
-  liveCount     Int       @default(0) @map("live_count")
-  sold30d       Int       @default(0) @map("sold_30d")
+  id             Int       @id
+  storeName      String?   @map("store_name")
+  shopCode       String    @map("shop_code")
+  hasToken       Boolean   @map("has_token")
+  productCount   Int       @default(0) @map("product_count")
+  liveCount      Int       @default(0) @map("live_count")
+  sold30d        Int       @default(0) @map("sold_30d")
   /// Lần Feline đồng bộ shop này với TikTok.
   felineSyncedAt DateTime? @map("feline_synced_at")
-  syncedAt      DateTime  @map("synced_at")
+  syncedAt       DateTime  @map("synced_at")
 
   @@map("idea_stores")
 }
@@ -505,35 +505,35 @@ model ListIdeaShop {
 
 /// List Ideas: sản phẩm tham khảo.
 model ListIdeaProduct {
-  listingId      String        @id @map("listing_id")
-  source         String        @default("market")
-  shopId         String        @map("shop_id")
-  shop           ListIdeaShop? @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+  listingId      String              @id @map("listing_id")
+  source         String              @default("market")
+  shopId         String              @map("shop_id")
+  shop           ListIdeaShop?       @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
   title          String
   description    String?
   url            String?
   price          Float
   currency       String
   image          String?
-  images         Json          @default("[]")
-  favorites      Int           @default(0)
+  images         Json                @default("[]")
+  favorites      Int                 @default(0)
   tags           String[]
-  hasVariations  Boolean       @default(false) @map("has_variations")
-  personalizable Boolean       @default(false)
-  listedAt       DateTime?     @map("listed_at")
+  hasVariations  Boolean             @default(false) @map("has_variations")
+  personalizable Boolean             @default(false)
+  listedAt       DateTime?           @map("listed_at")
   /// Giá cao nhất, giá gạch, loại, vendor, option và biến thể đầy đủ (store Shopify): để đăng lại qua template.
-  priceMax       Float?        @map("price_max")
-  compareAt      Float?        @map("compare_at")
-  productType    String?       @map("product_type")
+  priceMax       Float?              @map("price_max")
+  compareAt      Float?              @map("compare_at")
+  productType    String?             @map("product_type")
   vendor         String?
   options        Json?
   variants       Json?
-  variantCount   Int?          @map("variant_count")
+  variantCount   Int?                @map("variant_count")
   /// Đánh giá của sản phẩm (lấy khi mở chi tiết): tổng và 30 ngày gần nhất.
-  reviewCount    Int?          @map("review_count")
-  reviews30d     Int?          @map("reviews_30d")
-  detailSyncedAt DateTime?     @map("detail_synced_at")
-  syncedAt       DateTime      @default(now()) @map("synced_at")
+  reviewCount    Int?                @map("review_count")
+  reviews30d     Int?                @map("reviews_30d")
+  detailSyncedAt DateTime?           @map("detail_synced_at")
+  syncedAt       DateTime            @default(now()) @map("synced_at")
   crawlItems     ListIdeaCrawlItem[]
 
   @@index([shopId])
@@ -582,30 +582,30 @@ model ListIdeaCrawlItem {
 /// Kho mẫu cũ từ board lưu trữ: mỗi card một mẫu (mã FMP…, SPT…, CRT…), chỉ ảnh (kèm ảnh bìa).
 model ArchiveCard {
   /// Mã card trên board.
-  id          String         @id
+  id         String           @id
   /// Mã mẫu ở đầu tên card, ví dụ FMP125.
-  code        String
+  code       String
   /// Phần chữ của mã: FMP, SPT, CRT.
-  prefix      String
-  name        String
-  listName    String?        @map("list_name")
+  prefix     String
+  name       String
+  listName   String?          @map("list_name")
   /// Board nguồn (mã board trên Trello).
-  boardId     String?        @map("board_id")
-  board       ArchiveBoard?  @relation(fields: [boardId], references: [id], onDelete: SetNull)
-  url         String?
-  labels      String[]
-  coverId     String?        @map("cover_id")
-  imageCount  Int            @default(0) @map("image_count")
-  bytes       BigInt         @default(0)
+  boardId    String?          @map("board_id")
+  board      ArchiveBoard?    @relation(fields: [boardId], references: [id], onDelete: SetNull)
+  url        String?
+  labels     String[]
+  coverId    String?          @map("cover_id")
+  imageCount Int              @default(0) @map("image_count")
+  bytes      BigInt           @default(0)
   /// Đã xác nhận dùng để làm lại mockup (null = chưa).
-  activeAt    DateTime?      @map("active_at")
-  activeById  String?        @map("active_by_id")
+  activeAt   DateTime?        @map("active_at")
+  activeById String?          @map("active_by_id")
   /// Đã xoá trong Macor: giữ lại để lần cào sau không lấy lại.
-  deletedAt   DateTime?      @map("deleted_at")
-  importedAt  DateTime       @default(now()) @map("imported_at")
-  updatedAt   DateTime       @updatedAt @map("updated_at")
-  images      ArchiveImage[]
-  refreshes   ArchiveRefresh[]
+  deletedAt  DateTime?        @map("deleted_at")
+  importedAt DateTime         @default(now()) @map("imported_at")
+  updatedAt  DateTime         @updatedAt @map("updated_at")
+  images     ArchiveImage[]
+  refreshes  ArchiveRefresh[]
 
   @@index([prefix, deletedAt])
   @@index([code])
@@ -652,32 +652,36 @@ model ArchiveImage {
 
 /// Bản làm mới một ảnh mẫu bằng AI sửa ảnh (đổi năm, xoá ngày tháng…). Chạy nền theo hàng đợi, người dùng duyệt giữ / bỏ.
 model ArchiveRefresh {
-  id          String      @id @default(uuid())
-  cardId      String      @map("card_id")
-  card        ArchiveCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
+  id           String      @id @default(uuid())
+  cardId       String      @map("card_id")
+  card         ArchiveCard @relation(fields: [cardId], references: [id], onDelete: Cascade)
   /// Ảnh gốc (ArchiveImage.id).
-  sourceId    String      @map("source_id")
+  sourceId     String      @map("source_id")
   /// QUEUED | RUNNING | DONE | FAILED
-  status      String
+  status       String
   /// year | clean | custom
-  mode        String
-  year        Int?
-  note        String?
-  prompt      String
-  model       String?
-  storageKey  String?     @map("storage_key")
-  thumbKey    String?     @map("thumb_key")
-  width       Int?
-  height      Int?
-  bytes       Int?
-  error       String?
+  mode         String
+  year         Int?
+  note         String?
+  prompt       String
+  model        String?
+  storageKey   String?     @map("storage_key")
+  thumbKey     String?     @map("thumb_key")
+  width        Int?
+  height       Int?
+  bytes        Int?
+  error        String?
+  /// Số token AI và chi phí USD của lần gọi (null = chưa chạy / AI không trả số token).
+  inputTokens  Int?        @map("input_tokens")
+  outputTokens Int?        @map("output_tokens")
+  costUsd      Float?      @map("cost_usd")
   /// null = chưa duyệt, true = giữ, false = bỏ.
-  kept        Boolean?
-  decidedAt   DateTime?   @map("decided_at")
-  createdById String?     @map("created_by_id")
-  createdAt   DateTime    @default(now()) @map("created_at")
-  startedAt   DateTime?   @map("started_at")
-  finishedAt  DateTime?   @map("finished_at")
+  kept         Boolean?
+  decidedAt    DateTime?   @map("decided_at")
+  createdById  String?     @map("created_by_id")
+  createdAt    DateTime    @default(now()) @map("created_at")
+  startedAt    DateTime?   @map("started_at")
+  finishedAt   DateTime?   @map("finished_at")
 
   @@index([cardId, createdAt])
   @@index([status, createdAt])

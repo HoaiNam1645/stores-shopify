@@ -8,7 +8,7 @@ const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
 test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm lại", async ({ page }) => {
   const cards = [1, 2, 3].map((i) => ({ id: `c${i}`, code: `FMP${i}`, prefix: "FMP", name: `FMP${i}-lich`, listName: "Lịch 2021", imageCount: 1, bytes: 1000, cover: `/api/board-archive/images/i${i}?size=thumb`, active: true, refreshed: null as string | null }));
-  const item = (i: number, over: object = {}) => ({ id: `r${i}`, cardId: `c${i}`, code: `FMP${i}`, name: `FMP${i}-lich`, status: "DONE", mode: "year", year: 2027, note: null, error: null, kept: null as boolean | null, width: 1024, height: 768, createdAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:01:00Z", source: `/api/board-archive/images/i${i}?size=thumb`, sourceFull: `/api/board-archive/images/i${i}`, result: `/api/board-archive/refresh/images/r${i}?size=thumb`, resultFull: `/api/board-archive/refresh/images/r${i}`, ...over });
+  const item = (i: number, over: object = {}) => ({ id: `r${i}`, cardId: `c${i}`, code: `FMP${i}`, name: `FMP${i}-lich`, status: "DONE", mode: "year", year: 2027, note: null, error: null, kept: null as boolean | null, width: 1024, height: 768, costUsd: 0.05 as number | null, createdAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:01:00Z", source: `/api/board-archive/images/i${i}?size=thumb`, sourceFull: `/api/board-archive/images/i${i}`, result: `/api/board-archive/refresh/images/r${i}?size=thumb`, resultFull: `/api/board-archive/refresh/images/r${i}`, ...over });
   let items: ReturnType<typeof item>[] = [];
   const posts: { path: string; body: unknown }[] = [];
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
@@ -22,7 +22,9 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
     if (p === "/facets") return json(route, { prefixes: [{ prefix: "FMP", count: 3 }], lists: [], boards: [], active: 3, refreshed: 0, totals: { cards: 3, images: 3, bytes: 3000 } });
     if (p === "/cards") return json(route, { cards, total: 3, page: 1, pages: 1 });
     const counts = { queued: 0, running: 0, pending: items.filter((i) => i.kept === null).length, kept: items.filter((i) => i.kept === true).length, rejected: items.filter((i) => i.kept === false).length, failed: 0 };
-    if (p === "/refresh/summary") return json(route, { configured: true, model: "m", defaultYear: 2027, counts });
+    const done = items.filter((i) => i.costUsd != null);
+    const cost = { totalUsd: done.length * 0.05, images: done.length, perImageUsd: done.length ? 0.05 : 0.06, measured: done.length > 0 };
+    if (p === "/refresh/summary") return json(route, { configured: true, model: "m", defaultYear: 2027, paused: null, counts, cost });
     if (p === "/refresh" && req.method() === "POST") {
       const b = req.postDataJSON() as { ids: string[] };
       items = b.ids.map((id) => item(Number(id.slice(1))));
@@ -40,7 +42,7 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
     }
     if (p.endsWith("/retry")) {
       items = items.map((i) => (p.includes(i.id) ? { ...i, kept: false } : i));
-      items.push(item(9, { cardId: "c2", code: "FMP2", status: "QUEUED", result: null, resultFull: null, note: "số năm to hơn" }));
+      items.push(item(9, { cardId: "c2", code: "FMP2", status: "QUEUED", result: null, resultFull: null, costUsd: null, note: "số năm to hơn" }));
       return json(route, { item: items.at(-1) }, 201);
     }
     return json(route, { message: "not mocked" }, 404);
@@ -53,14 +55,18 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
   await page.getByRole("button", { name: "Làm mới 2 mẫu bằng AI" }).click();
   const dlg = page.getByRole("dialog");
   await expect(dlg.getByRole("textbox", { name: "Năm mới" })).toHaveValue("2027");
+  await expect(dlg.getByText("lịch 2022-2023 → 2027-2028")).toBeVisible();
+  await expect(dlg.getByTestId("rf-estimate")).toContainText("≈ 0,120 USD");
+  await expect(dlg.getByTestId("rf-estimate")).toContainText("mức ước tính khi chưa có ảnh nào");
   await dlg.getByLabel("Ghi chú thêm (tuỳ chọn)").fill("giữ font gốc");
   await dlg.getByRole("button", { name: "Làm mới 2 mẫu" }).click();
-  expect(posts.find((x) => x.path === "/refresh")!.body).toEqual({ ids: ["c1", "c2"], mode: "year", year: 2027, note: "giữ font gốc" });
+  expect(posts.find((x) => x.path === "/refresh")!.body).toEqual({ ids: ["c1", "c2"], mode: "year", year: 2027, note: "giữ font gốc", again: false });
 
   await expect(page).toHaveURL(/view=refresh/);
   await expect(page.getByRole("tab", { name: /Chờ duyệt/ })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "So sánh FMP1" }).click();
   await expect(page.getByRole("img", { name: "FMP1 mới" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("1024×768 · 0,050 USD")).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Giữ" }).click();
   await expect(page.getByText("Đã giữ 1 bản làm mới.")).toBeVisible();
   expect(posts.at(-1)).toEqual({ path: "/refresh/decide", body: { ids: ["r1"], kept: true } });
@@ -71,8 +77,54 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
   await expect(page.getByText("Đã gửi làm lại FMP2.")).toBeVisible();
   expect(posts.at(-1)).toEqual({ path: "/refresh/r2/retry", body: { note: "số năm to hơn" } });
 
+  await expect(page.getByTestId("rf-cost")).toContainText("Đã tốn 0,100 USD cho 2 ảnh");
   await page.getByRole("tab", { name: /Đã giữ/ }).click();
   await expect(page.getByRole("button", { name: "So sánh FMP1" })).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   await expectNoHorizontalOverflow(page);
+});
+
+test("làm mới mẫu bằng AI: hàng đợi tạm dừng thì chạy tiếp; làm lại tất cả bản lỗi", async ({ page }) => {
+  let paused: { reason: string; at: string } | null = { reason: "AI sửa ảnh lỗi: You exceeded your current quota", at: "2026-12-04T00:00:00Z" };
+  let failed = [{ id: "f1", cardId: "c1", code: "FMP1", name: "FMP1-lich", status: "FAILED", mode: "year", year: 2027, note: null, error: "AI sửa ảnh lỗi: moderation_blocked", kept: null, width: null, height: null, costUsd: null, createdAt: "2026-12-03T00:00:00Z", finishedAt: null, source: "/api/board-archive/images/i1?size=thumb", sourceFull: "/api/board-archive/images/i1", result: null, resultFull: null }];
+  const posts: { path: string; body: unknown }[] = [];
+  const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
+  await page.route("**/api/board-archive/**", async (route) => {
+    const req = route.request();
+    const p = new URL(req.url()).pathname.replace("/api/board-archive", "");
+    if (req.method() === "POST") posts.push({ path: p, body: req.postDataJSON() });
+    if (p.startsWith("/images/")) return route.fulfill({ status: 200, contentType: "image/png", body: PNG });
+    if (p === "/boards") return json(route, { configured: true, boards: [] });
+    if (p === "/import") return json(route, { run: null, running: false });
+    if (p === "/refresh/summary") return json(route, { configured: true, model: "m", defaultYear: 2027, paused, counts: { queued: 1, running: 0, pending: 0, kept: 0, rejected: 0, failed: failed.length }, cost: { totalUsd: 0, images: 0, perImageUsd: 0.06, measured: false } });
+    if (p === "/refresh/resume") {
+      paused = null;
+      return json(route, { resumed: true });
+    }
+    if (p === "/refresh/retry-failed") {
+      const n = failed.length;
+      failed = [];
+      return json(route, { queued: n, skipped: 0 }, 201);
+    }
+    if (p === "/refresh") {
+      const state = new URL(req.url()).searchParams.get("state");
+      const shown = state === "failed" ? failed : [];
+      return json(route, { items: shown, total: shown.length, page: 1, pages: 1 });
+    }
+    return json(route, { message: "not mocked" }, 404);
+  });
+
+  await page.goto("/list-ideas?source=archive&view=refresh");
+  await hideDevOverlay(page);
+  const alert = page.getByRole("alert").filter({ hasText: "Hàng đợi AI tạm dừng" });
+  await expect(alert).toContainText("exceeded your current quota");
+  await alert.getByRole("button", { name: "Chạy tiếp" }).click();
+  await expect(page.getByText("Đã cho hàng đợi chạy tiếp.")).toBeVisible();
+  await expect(alert).toHaveCount(0);
+
+  await page.getByRole("tab", { name: /Lỗi/ }).click();
+  await expect(page.getByText("moderation_blocked")).toBeVisible();
+  await page.getByRole("button", { name: "Làm lại tất cả 1 bản lỗi" }).click();
+  await expect(page.getByText("Đã gửi làm lại 1 bản lỗi.")).toBeVisible();
+  expect(posts.at(-1)).toEqual({ path: "/refresh/retry-failed", body: {} });
 });

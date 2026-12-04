@@ -130,6 +130,19 @@ export class BoardArchiveController {
     return this.refresh.cancel(body, me);
   }
 
+  /** Làm lại hàng loạt các bản lỗi: { ids? } (bỏ trống = tất cả) */
+  @Post('refresh/retry-failed')
+  refreshRetryFailed(@Body() body: unknown, @CurrentUser() me: AuthUser) {
+    return this.refresh.retryFailed(body, me);
+  }
+
+  /** Chạy tiếp hàng đợi sau khi tạm dừng (key sai / hết tiền). */
+  @Post('refresh/resume')
+  @HttpCode(200)
+  refreshResume(@CurrentUser() me: AuthUser) {
+    return this.refresh.resume(me);
+  }
+
   /** Làm lại: { note? } */
   @Post('refresh/:id/retry')
   refreshRetry(@Param('id') id: string, @Body() body: unknown, @CurrentUser() me: AuthUser) {
