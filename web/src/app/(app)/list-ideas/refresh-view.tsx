@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Modal } from "@/components/dialogs";
+import { usePreview } from "@/components/image-preview";
 import { api, ApiError } from "@/lib/api";
 
 export interface RefreshItem {
@@ -247,6 +248,14 @@ export function RefreshDialog({ ids, imageTotal, onClose, onDone }: { ids: strin
   );
 }
 
+/** Cặp ảnh gốc / mới để xem phóng to, chuyển qua lại bằng ← →. */
+function pairOf(i: RefreshItem) {
+  return [
+    { src: i.sourceFull, alt: `${i.code} gốc`, caption: `${i.code} · Gốc` },
+    ...(i.resultFull ? [{ src: i.resultFull, alt: `${i.code} mới`, caption: `${i.code} · Mới · ${modeText(i)}${i.width && i.height ? ` · ${i.width}×${i.height}` : ""}` }] : []),
+  ];
+}
+
 const STATES = [
   { id: "pending", label: "Chờ duyệt", count: (c: RefreshSummary["counts"]) => c.pending },
   { id: "queue", label: "Đang làm", count: (c: RefreshSummary["counts"]) => c.queued + c.running },
@@ -279,6 +288,7 @@ export function RefreshView() {
   const [retry, setRetry] = useState<RefreshItem | null>(null);
   const [retryNote, setRetryNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const preview = usePreview();
   const key = JSON.stringify({ state, q, version });
 
   const load = useCallback(
@@ -538,18 +548,18 @@ export function RefreshView() {
           <div className="stack" style={{ gap: 12 }}>
             <div className="rf-compare">
               <figure>
-                <a href={open.sourceFull} target="_blank" rel="noreferrer" title="Mở ảnh gốc">
+                <button type="button" className="img-btn" title="Xem ảnh gốc" aria-label="Xem ảnh gốc" onClick={() => preview.open(pairOf(open), 0)}>
                   {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
                   <img src={open.sourceFull} alt={`${open.code} gốc`} />
-                </a>
+                </button>
                 <figcaption className="xs muted">Gốc</figcaption>
               </figure>
               <figure>
                 {open.resultFull ? (
-                  <a href={open.resultFull} target="_blank" rel="noreferrer" title="Mở ảnh mới">
+                  <button type="button" className="img-btn" title="Xem ảnh mới" aria-label="Xem ảnh mới" onClick={() => preview.open(pairOf(open), 1)}>
                     {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
                     <img src={open.resultFull} alt={`${open.code} mới`} />
-                  </a>
+                  </button>
                 ) : (
                   <span className="rf-empty small muted">{open.status === "FAILED" ? open.error : "Đang chờ AI…"}</span>
                 )}
@@ -567,6 +577,8 @@ export function RefreshView() {
           </div>
         )}
       </Modal>
+
+      {preview.node}
 
       <Modal open={!!retry} title={retry ? `Làm lại ${retry.code}` : ""} onClose={() => setRetry(null)}>
         {retry && (

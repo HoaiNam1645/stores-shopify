@@ -3,19 +3,21 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { usePreview } from "@/components/image-preview";
 import { api, ApiError } from "@/lib/api";
 import { ageText, money, type ListIdeaDetail } from "@/lib/list-ideas";
 import { ShopCard } from "../list-ideas-browser";
 
 export function Gallery({ images, title }: { images: string[]; title: string }) {
   const [i, setI] = useState(0);
+  const preview = usePreview();
   if (!images.length) return <div className="idea-gallery-main empty">Không có ảnh</div>;
   const go = (d: number) => setI((x) => (x + d + images.length) % images.length);
   return (
     <div className="idea-gallery" onKeyDown={(e) => (e.key === "ArrowRight" ? go(1) : e.key === "ArrowLeft" ? go(-1) : undefined)}>
       <div className="idea-gallery-main">
         {/* eslint-disable-next-line @next/next/no-img-element -- ảnh CDN nguồn */}
-        <img src={images[i]} alt={`${title}, ảnh ${i + 1}`} referrerPolicy="no-referrer" />
+        <img src={images[i]} alt={`${title}, ảnh ${i + 1}`} referrerPolicy="no-referrer" className="zoomable" title="Xem ảnh" onClick={() => preview.open(images.map((src, n) => ({ src, alt: `${title}, ảnh ${n + 1}`, caption: title })), i)} />
         {images.length > 1 && (
           <>
             <button type="button" className="gal-nav prev" aria-label="Ảnh trước" onClick={() => go(-1)}>‹</button>
@@ -34,6 +36,7 @@ export function Gallery({ images, title }: { images: string[]; title: string }) 
           ))}
         </div>
       )}
+      {preview.node}
     </div>
   );
 }

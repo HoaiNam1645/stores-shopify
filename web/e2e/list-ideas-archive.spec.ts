@@ -221,6 +221,15 @@ test("tab Trello: xác nhận mẫu để làm lại mockup, lọc đã xác nh�
   // Bỏ xác nhận từ chi tiết mẫu.
   await grid.getByRole("button", { name: "Xem FMP1", exact: true }).click();
   const detail = page.getByRole("dialog", { name: "FMP1" });
+  // Bấm ảnh trong chi tiết: xem phóng to, ← → chuyển ảnh, Esc chỉ đóng phần xem ảnh.
+  await detail.getByRole("button", { name: "Xem ảnh 1" }).click();
+  const box = page.getByRole("dialog", { name: "Xem ảnh" });
+  await expect(box).toContainText("1/2");
+  await page.keyboard.press("ArrowRight");
+  await expect(box).toContainText("2/2");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeHidden();
+  await expect(detail).toBeVisible();
   await detail.getByRole("button", { name: "Bỏ xác nhận" }).click();
   await expect(detail.getByRole("button", { name: "Xác nhận", exact: true })).toBeVisible();
   expect(api.activations[3]).toEqual({ ids: ["c1"], active: false });

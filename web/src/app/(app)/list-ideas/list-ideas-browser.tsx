@@ -1,5 +1,6 @@
 "use client";
 
+import { usePreview } from "@/components/image-preview";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
@@ -69,6 +70,7 @@ export function ShopCard({ shop, showAll }: { shop: ListIdeaShop; showAll?: bool
 
 /** select: có khi sản phẩm đã lưu (đăng được): ô chọn để đăng hàng loạt và nút đăng lẻ. */
 export function IdeaCard({ p, select }: { p: ListIdeaItem; select?: { on: boolean; toggle: () => void } }) {
+  const preview = usePreview();
   return (
     <li className="idea-cell">
       {select && (
@@ -79,8 +81,20 @@ export function IdeaCard({ p, select }: { p: ListIdeaItem; select?: { on: boolea
           <Link className="btn btn-sm li-publish" href={`/publish?idea=0:${p.listingId}`} aria-label={`Đăng ${p.title}`}>Đăng</Link>
         </>
       )}
-      <Link href={detailHref(p)} className={`idea-card${select?.on ? " selected" : ""}`} target="_blank" rel="noopener">
-        <div className="idea-media">
+      <Link
+        href={detailHref(p)}
+        className={`idea-card${select?.on ? " selected" : ""}`}
+        target="_blank"
+        rel="noopener"
+        onClick={(e) => {
+          // Bấm vào ảnh: xem ảnh phóng to; bấm phần chữ: mở trang chi tiết.
+          if (p.image && (e.target as HTMLElement).closest(".idea-media")) {
+            e.preventDefault();
+            preview.open([{ src: p.image, alt: p.title, caption: p.title }]);
+          }
+        }}
+      >
+        <div className={p.image ? "idea-media zoomable" : "idea-media"} title={p.image ? "Xem ảnh" : undefined}>
           <Thumb src={p.image} alt={p.title} />
           {p.favPerDay !== null && p.favPerDay >= 0.5 && <span className="idea-badge">+{p.favPerDay >= 10 ? Math.round(p.favPerDay) : p.favPerDay.toFixed(1)} ♥/ngày</span>}
         </div>
@@ -102,6 +116,7 @@ export function IdeaCard({ p, select }: { p: ListIdeaItem; select?: { on: boolea
           </span>
         </div>
       </Link>
+      {preview.node}
     </li>
   );
 }

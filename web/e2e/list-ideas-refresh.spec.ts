@@ -72,8 +72,16 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
   await page.getByRole("button", { name: "So sánh FMP1" }).click();
   await expect(page.getByRole("img", { name: "FMP1 mới" })).toBeVisible();
   await expect(page.getByRole("dialog").getByText("1024×768 · 0,050 USD")).toBeVisible();
-  await page.getByRole("dialog").getByRole("button", { name: "Đóng" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.getByRole("dialog").getByRole("button", { name: "Xem ảnh mới" }).click();
+  const box = page.getByRole("dialog", { name: "Xem ảnh" });
+  await expect(box).toContainText("2/2");
+  await expect(box).toContainText("FMP1 · Mới");
+  await box.getByRole("button", { name: "Ảnh trước" }).click();
+  await expect(box).toContainText("FMP1 · Gốc");
+  await page.keyboard.press("Escape");
+  await expect(box).toBeHidden();
+  await page.getByRole("dialog", { name: /FMP1/ }).getByRole("button", { name: "Đóng" }).click();
+  await expect(page.getByRole("dialog", { name: /FMP1/ })).toHaveCount(0);
   await page.getByRole("button", { name: "So sánh FMP1" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Giữ" }).click();
   await expect(page.getByText("Đã giữ 1 bản làm mới.")).toBeVisible();

@@ -24,6 +24,14 @@ test("tìm theo từ khoá: lưới sản phẩm; sắp theo đang lên; tải t
   await expect(cards.first()).toBeVisible({ timeout: 60_000 });
   const n = await cards.count();
   expect(n).toBeGreaterThan(10);
+  // Bấm ảnh: xem phóng to ngay trên trang, không mở tab mới.
+  const tabs = page.context().pages().length;
+  await cards.first().locator(".idea-media").click();
+  const box = page.getByRole("dialog", { name: "Xem ảnh" });
+  await expect(box.locator("img")).toBeVisible();
+  expect(page.context().pages()).toHaveLength(tabs);
+  await page.keyboard.press("Escape");
+  await expect(box).toBeHidden();
   await page.getByLabel("Sắp xếp").selectOption("trending");
   await expect(page.getByText(`Sắp lại ${n} sản phẩm đã tải`)).toBeVisible();
   await page.getByRole("button", { name: "Tải thêm" }).click();
@@ -48,6 +56,11 @@ test("link sản phẩm: thẻ shop; xem mọi sản phẩm của shop; trang ch
   await expect(page.locator(".idea-bigprice")).toBeVisible({ timeout: 60_000 });
   await expect(page.getByText("Yêu thích", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Mở trang gốc ↗" }).first()).toHaveAttribute("target", "_blank");
+  await page.locator(".idea-gallery-main img").click();
+  const box = page.getByRole("dialog", { name: "Xem ảnh" });
+  await expect(box.locator("img")).toBeVisible();
+  await box.getByRole("button", { name: "Đóng xem ảnh" }).click();
+  await expect(box).toBeHidden();
 });
 
 test("trang chính: tab theo sàn, nút Tra cứu mở popup, Esc đóng", async ({ page }) => {

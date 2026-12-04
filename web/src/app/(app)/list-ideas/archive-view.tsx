@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ConfirmDialog, Modal } from "@/components/dialogs";
+import { usePreview } from "@/components/image-preview";
 import { useUser } from "@/components/user-context";
 import { api, ApiError } from "@/lib/api";
 import { modeText, RefreshDialog, RefreshView, type RefreshItem, type RefreshSummary } from "./refresh-view";
@@ -283,6 +284,7 @@ function CardDetail({ id, onClose, onDelete, onActive, onRefresh }: { id: string
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<CardFull | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const preview = usePreview();
   useEffect(() => {
     let alive = true;
     api<{ card: CardFull }>(`/board-archive/cards/${encodeURIComponent(id)}`)
@@ -311,12 +313,18 @@ function CardDetail({ id, onClose, onDelete, onActive, onRefresh }: { id: string
             {card.labels.length ? ` · ${card.labels.join(", ")}` : ""}
           </p>
           <ul className="ar-images" aria-label="Ảnh của mẫu">
-            {card.images.map((i) => (
+            {card.images.map((i, k) => (
               <li key={i.id}>
-                <a href={i.url} target="_blank" rel="noreferrer" title="Mở ảnh gốc">
+                <button
+                  type="button"
+                  className="img-btn"
+                  title="Xem ảnh"
+                  aria-label={`Xem ảnh ${k + 1}`}
+                  onClick={() => preview.open(card.images.map((x, n) => ({ src: x.url, alt: x.name, caption: `${card.code} · Ảnh ${n + 1}${x.isCover ? " (bìa)" : ""}${x.width && x.height ? ` · ${x.width}×${x.height}` : ""}` })), k)}
+                >
                   {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
                   <img src={i.thumbUrl} alt={i.name} loading="lazy" />
-                </a>
+                </button>
                 <span className="xs">
                   {i.isCover && <span className="chip chip-neutral" style={{ marginRight: 4 }}>Ảnh bìa</span>}
                   {i.width && i.height ? `${i.width}×${i.height} · ` : ""}{size(i.bytes)}
@@ -332,10 +340,19 @@ function CardDetail({ id, onClose, onDelete, onActive, onRefresh }: { id: string
                 {card.refreshes.map((r) => (
                   <li key={r.id}>
                     {r.resultFull ? (
-                      <a href={r.resultFull} target="_blank" rel="noreferrer" title="Mở ảnh mới">
+                      <button
+                        type="button"
+                        className="img-btn"
+                        title="Xem ảnh"
+                        aria-label={`Xem bản làm mới ${card.code}`}
+                        onClick={() => {
+                          const done = card.refreshes!.filter((x) => x.resultFull);
+                          preview.open(done.map((x) => ({ src: x.resultFull!, alt: `${card.code} ${modeText(x)}`, caption: `${card.code} · ${modeText(x)}${x.note ? ` · ${x.note}` : ""}` })), done.indexOf(r));
+                        }}
+                      >
                         {/* eslint-disable-next-line @next/next/no-img-element -- ảnh lưu trữ */}
                         <img src={r.result ?? r.resultFull} alt={`${card.code} ${modeText(r)}`} loading="lazy" />
-                      </a>
+                      </button>
                     ) : (
                       <span className="rf-empty xs muted">{r.status === "FAILED" ? "Lỗi" : "Đang chờ AI…"}</span>
                     )}
@@ -368,6 +385,7 @@ function CardDetail({ id, onClose, onDelete, onActive, onRefresh }: { id: string
           </div>
         </div>
       )}
+      {preview.node}
     </Modal>
   );
 }
