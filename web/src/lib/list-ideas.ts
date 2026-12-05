@@ -99,6 +99,18 @@ export interface ListIdeaDetail extends ListIdeaItem {
   reviewCount: number | null;
   reviews30d: number | null;
   shop: ListIdeaShop | null;
+  /** Đã cào: toàn bộ đánh giá đã lưu; chưa cào: 100 đánh giá mới nhất. */
+  reviews?: ListIdeaReview[];
+  /** Lúc lưu đánh giá (null = chưa cào sản phẩm này). */
+  reviewsSavedAt?: string | null;
+}
+
+export interface ListIdeaReview {
+  rating: number | null;
+  text: string | null;
+  language: string | null;
+  image: string | null;
+  postedAt: string | null;
 }
 
 export function money(n: number, currency: string): string {

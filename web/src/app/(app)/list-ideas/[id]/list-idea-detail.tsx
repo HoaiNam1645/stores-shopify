@@ -5,7 +5,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { usePreview } from "@/components/image-preview";
 import { api, ApiError } from "@/lib/api";
-import { ageText, money, type ListIdeaDetail } from "@/lib/list-ideas";
+import { ageText, money, type ListIdeaDetail, type ListIdeaReview } from "@/lib/list-ideas";
 import { ShopCard } from "../list-ideas-browser";
 
 export function Gallery({ images, title }: { images: string[]; title: string }) {
@@ -38,6 +38,89 @@ export function Gallery({ images, title }: { images: string[]; title: string }) 
       )}
       {preview.node}
     </div>
+  );
+}
+
+const STEP = 30;
+
+/** Đánh giá của sản phẩm: lọc có ảnh / có nội dung, ảnh bấm để xem phóng to. */
+function Reviews({ reviews, total, savedAt }: { reviews: ListIdeaReview[]; total: number | null; savedAt: string | null }) {
+  const [filter, setFilter] = useState<"all" | "image" | "text">("all");
+  const [shown, setShown] = useState(STEP);
+  const preview = usePreview();
+  const photos = reviews.filter((r) => r.image);
+  const withText = reviews.filter((r) => r.text).length;
+  const list = filter === "image" ? photos : filter === "text" ? reviews.filter((r) => r.text) : reviews;
+  const photoList = photos.map((r, k) => ({ src: r.image!, alt: `Ảnh đánh giá ${k + 1}`, caption: `${r.rating != null ? `${"★".repeat(r.rating)} · ` : ""}${r.text ?? ""}`.slice(0, 160) }));
+  const openPhoto = (r: ListIdeaReview) => preview.open(photoList, photos.indexOf(r));
+  const pick = (f: typeof filter) => {
+    setFilter(f);
+    setShown(STEP);
+  };
+  return (
+    <section className="card" aria-label="Đánh giá" style={{ gap: 12 }}>
+      <div className="row" style={{ gap: 10, flexWrap: "wrap", justifyContent: "space-between" }}>
+        <h2 style={{ margin: 0 }}>Đánh giá ({(total ?? reviews.length).toLocaleString("vi-VN")})</h2>
+        <span className="xs muted">
+          {savedAt
+            ? `Đã lưu ${reviews.length.toLocaleString("vi-VN")} đánh giá lúc ${new Date(savedAt).toLocaleString("vi-VN")}`
+            : `Đang xem ${reviews.length.toLocaleString("vi-VN")} đánh giá mới nhất · xác nhận cào sản phẩm để lưu toàn bộ`}
+        </span>
+      </div>
+      {reviews.length === 0 ? (
+        <p className="small muted">Chưa có đánh giá.</p>
+      ) : (
+        <>
+          <div className="seg" role="group" aria-label="Lọc đánh giá">
+            <button type="button" aria-pressed={filter === "all"} className={filter === "all" ? "seg-on" : undefined} onClick={() => pick("all")}>Tất cả ({reviews.length.toLocaleString("vi-VN")})</button>
+            <button type="button" aria-pressed={filter === "image"} className={filter === "image" ? "seg-on" : undefined} onClick={() => pick("image")}>Có ảnh ({photos.length.toLocaleString("vi-VN")})</button>
+            <button type="button" aria-pressed={filter === "text"} className={filter === "text" ? "seg-on" : undefined} onClick={() => pick("text")}>Có nội dung ({withText.toLocaleString("vi-VN")})</button>
+          </div>
+          {filter !== "image" && photos.length > 0 && (
+            <ul className="rv-photos" aria-label="Ảnh đánh giá">
+              {photos.slice(0, 12).map((r, k) => (
+                <li key={k}>
+                  <button type="button" className="img-btn" aria-label={`Xem ảnh đánh giá ${k + 1}`} onClick={() => openPhoto(r)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- ảnh CDN nguồn */}
+                    <img src={r.image!} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                  </button>
+                </li>
+              ))}
+              {photos.length > 12 && (
+                <li>
+                  <button type="button" className="rv-more" onClick={() => pick("image")}>+{photos.length - 12}</button>
+                </li>
+              )}
+            </ul>
+          )}
+          <ol className="rv-list">
+            {list.slice(0, shown).map((r, k) => (
+              <li key={k} className="rv-item">
+                <div className="row xs muted" style={{ gap: 8 }}>
+                  {r.rating != null && <span className="rv-stars" aria-label={`${r.rating} sao`}>{"★".repeat(r.rating)}<span>{"★".repeat(Math.max(0, 5 - r.rating))}</span></span>}
+                  {r.postedAt && <span>{new Date(r.postedAt).toLocaleDateString("vi-VN")}</span>}
+                </div>
+                <div className="rv-body">
+                  {r.text ? <p className="small">{r.text}</p> : <p className="small muted">(Không có nội dung)</p>}
+                  {r.image && (
+                    <button type="button" className="img-btn rv-img" aria-label="Xem ảnh đánh giá" onClick={() => openPhoto(r)}>
+                      {/* eslint-disable-next-line @next/next/no-img-element -- ảnh CDN nguồn */}
+                      <img src={r.image} alt="" loading="lazy" referrerPolicy="no-referrer" />
+                    </button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ol>
+          {list.length > shown && (
+            <div className="row" style={{ justifyContent: "center" }}>
+              <button type="button" className="btn btn-sm" onClick={() => setShown((x) => x + STEP)}>Xem thêm ({(list.length - shown).toLocaleString("vi-VN")})</button>
+            </div>
+          )}
+        </>
+      )}
+      {preview.node}
+    </section>
   );
 }
 
@@ -101,6 +184,8 @@ export function ListIdeaDetailView() {
           {d.shop && <ShopCard shop={d.shop} showAll />}
         </div>
       </div>
+
+      {d.reviews && <Reviews reviews={d.reviews} total={d.reviewCount} savedAt={d.reviewsSavedAt ?? null} />}
 
       {d.description && (
         <section className="card" aria-label="Mô tả">

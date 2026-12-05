@@ -825,3 +825,17 @@ dialog.lightbox::backdrop { background: rgba(12, 12, 14, 0.86); }
 @media (max-width: 600px) { .lightbox-stage { padding: 8px; } .lightbox-nav { top: auto; bottom: 64px; transform: none; } }
 .zoomable { cursor: zoom-in; }
 button.img-btn { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; }
+
+/* Đánh giá sản phẩm (List Ideas chi tiết) */
+.rv-photos { align-self: stretch; list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+.rv-photos img, .rv-more { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 8px; display: block; background: var(--neutral-chip); }
+.rv-more { border: 0; font: inherit; font-weight: 600; color: var(--text-2); cursor: pointer; }
+.rv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; align-self: stretch; width: 100%; }
+.rv-item { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--border); }
+.rv-item:first-child { border-top: 0; padding-top: 0; }
+.rv-stars { color: #c98a00; letter-spacing: 1px; }
+.rv-stars span { color: var(--border); }
+.rv-body { display: flex; gap: 12px; align-items: flex-start; }
+.rv-body p { margin: 0; flex: 1; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+.rv-body .rv-img { flex: none; width: auto; }
+.rv-img img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; display: block; }

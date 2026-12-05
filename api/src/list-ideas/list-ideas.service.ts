@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { AuthUser } from '../auth/auth.types.js';
 import { parseOrThrow } from '../common/zod.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ListIdeasClient, type RawListing } from './list-ideas.client.js';
+import { ListIdeasClient, type RawListing, type RawReview } from './list-ideas.client.js';
 import { ageDays, favPerDay, parseLookup, recentCount, toItem, toShop, type IdeaItem, type IdeaShop, type LookupInput } from './list-ideas.js';
 import { importKey, importSchema, shopifyShopId, toRow } from './shopify-import.js';
 
@@ -13,6 +13,15 @@ export const PAGE_SIZE = 48;
 export const MAX_CRAWL = 500;
 /** Lấy đánh giá song song khi cào (mỗi sản phẩm một lần gọi). */
 const REVIEW_CONCURRENCY = 8;
+/** Cào một sản phẩm: lưu tối đa chừng này đánh giá (10 trang nguồn). */
+const REVIEW_MAX = 1000;
+
+/** Đánh giá hiển thị: ảnh chỉ nhận link https. */
+function reviewOf(r: RawReview) {
+  const text = r.review?.trim() || null;
+  const image = typeof r.image_url_fullxfull === 'string' && r.image_url_fullxfull.startsWith('https://') ? r.image_url_fullxfull : null;
+  return { rating: typeof r.rating === 'number' ? r.rating : null, text, language: r.language || null, image, postedAt: r.created_timestamp ? new Date(r.created_timestamp * 1000) : null };
+}
 
 const sortSchema = z.enum(['relevance', 'newest', 'price_asc', 'price_desc']);
 
@@ -192,7 +201,9 @@ export class ListIdeasService {
     if (shop) await this.saveShop(shop);
     await this.save(rows);
 
-    if (b.withReviews) await this.fetchReviews(rows.map((r) => String(r.listing_id)));
+    // Một sản phẩm cụ thể: lưu toàn bộ đánh giá (cả nội dung và ảnh); từ khoá / shop: chỉ đếm.
+    if (input.kind === 'listing') await this.saveReviews(String(rows[0]!.listing_id));
+    else if (b.withReviews) await this.fetchReviews(rows.map((r) => String(r.listing_id)));
 
     const ids = [...new Set(rows.map((r) => String(r.listing_id)))];
     const key = crawlKey(input);
@@ -236,6 +247,32 @@ export class ListIdeasService {
       }
     };
     await Promise.all(Array.from({ length: REVIEW_CONCURRENCY }, worker));
+  }
+
+  /** Mọi đánh giá của một sản phẩm (tối đa REVIEW_MAX), mới nhất trước. */
+  private async allReviews(listingId: string) {
+    const first = await this.client.reviews(listingId, 100, 0);
+    const all = [...first.results];
+    for (let offset = 100; offset < Math.min(first.count, REVIEW_MAX) && all.length === offset; offset += 100) {
+      all.push(...(await this.client.reviews(listingId, 100, offset)).results);
+    }
+    return { count: first.count, results: all.slice(0, REVIEW_MAX) };
+  }
+
+  /** Lưu (thay) toàn bộ đánh giá của sản phẩm; lỗi nguồn thì bỏ qua, sản phẩm vẫn được lưu. */
+  private async saveReviews(listingId: string) {
+    let r: { count: number; results: RawReview[] };
+    try {
+      r = await this.allReviews(listingId);
+    } catch {
+      return;
+    }
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.listIdeaReview.deleteMany({ where: { listingId } }),
+      this.prisma.listIdeaReview.createMany({ data: r.results.map((x, position) => ({ listingId, position, ...reviewOf(x) })) }),
+      this.prisma.listIdeaProduct.update({ where: { listingId }, data: { reviewCount: r.count, reviews30d: recentCount(r.results.map((x) => x.created_timestamp)), detailSyncedAt: now, reviewsSavedAt: now } }),
+    ]);
   }
 
   private async saveShop(s: IdeaShop) {
@@ -348,16 +385,25 @@ export class ListIdeasService {
     const item = toItem(raw);
     let reviewCount: number | null = null;
     let reviews30d: number | null = null;
+    let live: RawReview[] = [];
     try {
       const r = await this.client.reviews(listingId);
       reviewCount = r.count;
       reviews30d = recentCount(r.results.map((x) => x.created_timestamp));
+      live = r.results;
       await this.prisma.listIdeaProduct.updateMany({ where: { listingId }, data: { reviewCount, reviews30d, detailSyncedAt: new Date() } });
     } catch {
       // Không lấy được đánh giá: vẫn hiện phần còn lại.
     }
+    // Đã cào sản phẩm này: đánh giá đầy đủ đã lưu; chưa cào: 100 đánh giá mới nhất từ nguồn.
+    const saved = await this.prisma.listIdeaProduct.findUnique({ where: { listingId }, select: { reviewsSavedAt: true } });
+    const reviews = saved?.reviewsSavedAt
+      ? (await this.prisma.listIdeaReview.findMany({ where: { listingId }, orderBy: { position: 'asc' } })).map(({ rating, text, language, image, postedAt }) => ({ rating, text, language, image, postedAt }))
+      : live.map(reviewOf);
     return {
       ...view({ ...item, reviewCount, reviews30d }),
+      reviews,
+      reviewsSavedAt: saved?.reviewsSavedAt ?? null,
       description: item.description,
       images: item.images,
       tags: item.tags,

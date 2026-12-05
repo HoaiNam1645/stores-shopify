@@ -9,6 +9,18 @@ export interface PreviewImage {
   caption?: string;
 }
 
+/** Điểm bấm có nằm trên phần hình thật không (ảnh object-fit: contain chiếm cả khung, hai bên là khoảng trống). */
+function onPicture(img: HTMLImageElement, x: number, y: number): boolean {
+  const r = img.getBoundingClientRect();
+  if (!img.naturalWidth || !img.naturalHeight) return true;
+  const s = Math.min(r.width / img.naturalWidth, r.height / img.naturalHeight);
+  const w = img.naturalWidth * s;
+  const h = img.naturalHeight * s;
+  const left = r.left + (r.width - w) / 2;
+  const top = r.top + (r.height - h) / 2;
+  return x >= left && x <= left + w && y >= top && y <= top + h;
+}
+
 /**
  * Xem ảnh phóng to ngay trên trang (thay vì mở tab mới): chuyển ảnh bằng nút hoặc phím ← →, Esc / bấm nền để đóng.
  * Mở được cả khi đang trong hộp thoại khác.
@@ -38,7 +50,11 @@ export function ImagePreview({ images, index, onIndex, onClose }: { images: Prev
       onCancel={(e) => { e.preventDefault(); e.stopPropagation(); onClose(); }}
       onClick={(e) => {
         e.stopPropagation();
-        if (e.target === e.currentTarget || (e.target as HTMLElement).classList.contains("lightbox-stage")) onClose();
+        // Bấm ra ngoài phần hình (kể cả khoảng trống quanh ảnh, thanh dưới) thì đóng; nút và link giữ nguyên.
+        const t = e.target as HTMLElement;
+        if (t.closest("button, a")) return;
+        if (t instanceof HTMLImageElement && onPicture(t, e.clientX, e.clientY)) return;
+        onClose();
       }}
       onKeyDown={(e) => {
         e.stopPropagation();

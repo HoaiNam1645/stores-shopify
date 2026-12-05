@@ -61,6 +61,13 @@ test("link sản phẩm: thẻ shop; xem mọi sản phẩm của shop; trang ch
   await expect(box.locator("img")).toBeVisible();
   await box.getByRole("button", { name: "Đóng xem ảnh" }).click();
   await expect(box).toBeHidden();
+  // Bấm vùng trống cạnh ảnh: đóng
+  await page.locator(".idea-gallery-main img").click();
+  await expect(box.locator("img")).toBeVisible();
+  await page.mouse.click(30, 300);
+  await expect(box).toBeHidden();
+  // Đánh giá: chưa cào thì xem đánh giá mới nhất từ nguồn
+  await expect(page.getByRole("region", { name: "Đánh giá" })).toContainText(/Đang xem \d+ đánh giá mới nhất|Chưa có đánh giá/);
 });
 
 test("trang chính: tab theo sàn, nút Tra cứu mở popup, Esc đóng", async ({ page }) => {
@@ -72,7 +79,7 @@ test("trang chính: tab theo sàn, nút Tra cứu mở popup, Esc đóng", async
   await tabs.getByRole("tab", { name: /Shopify/ }).click();
   await expect(page).toHaveURL(/source=shopify/);
   await expect(tabs.getByRole("tab", { name: /Shopify/ })).toHaveAttribute("aria-selected", "true");
-  await page.getByRole("link", { name: "Tra cứu" }).click();
+  await page.locator(".page-head").getByRole("link", { name: "Tra cứu" }).click();
   const dialog = page.getByRole("dialog", { name: "Tra cứu" });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByLabel("Sàn")).toHaveValue("shopify");

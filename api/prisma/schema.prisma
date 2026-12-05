@@ -533,14 +533,34 @@ model ListIdeaProduct {
   reviewCount    Int?                @map("review_count")
   reviews30d     Int?                @map("reviews_30d")
   detailSyncedAt DateTime?           @map("detail_synced_at")
+  /// Lúc lưu toàn bộ đánh giá (cào một sản phẩm); null = chưa lưu.
+  reviewsSavedAt DateTime?           @map("reviews_saved_at")
   syncedAt       DateTime            @default(now()) @map("synced_at")
   crawlItems     ListIdeaCrawlItem[]
+  reviews        ListIdeaReview[]
 
   @@index([shopId])
   @@map("list_idea_products")
 }
 
 /// List Ideas: một lần cào đã xác nhận (theo từ khoá, shop hoặc một sản phẩm). Cào lại cùng nguồn thì cập nhật bản này.
+/// Đánh giá của một sản phẩm List Ideas (lưu khi cào một sản phẩm cụ thể). Ảnh là link CDN nguồn.
+model ListIdeaReview {
+  id        String          @id @default(uuid())
+  listingId String          @map("listing_id")
+  product   ListIdeaProduct @relation(fields: [listingId], references: [listingId], onDelete: Cascade)
+  /// Thứ tự nguồn trả (mới nhất trước).
+  position  Int
+  rating    Int?
+  text      String?
+  language  String?
+  image     String?
+  postedAt  DateTime?       @map("posted_at")
+
+  @@index([listingId, position])
+  @@map("list_idea_reviews")
+}
+
 model ListIdeaCrawl {
   id          String              @id @default(uuid())
   source      String              @default("market")

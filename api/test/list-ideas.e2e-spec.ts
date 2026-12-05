@@ -109,6 +109,42 @@ describe('List Ideas: cào khi xác nhận', () => {
     expect(list[1].createdBy).toMatchObject({ name: expect.any(String) });
   });
 
+  it('cào một sản phẩm: lưu toàn bộ đánh giá (nội dung, ảnh), trang chi tiết hiện từ bản đã lưu', async () => {
+    const u = await user();
+    const now = Math.floor(Date.now() / 1000);
+    // 150 đánh giá (2 trang nguồn): mỗi 10 cái có một ảnh; một ảnh link http bị bỏ.
+    ctx.listIdeas.reviewsOf.set(
+      2000001,
+      Array.from({ length: 150 }, (_, k) => ({
+        created_timestamp: now - k * 86_400,
+        rating: 5 - (k % 2),
+        review: k === 3 ? '  ' : `Đẹp lắm ${k}`,
+        language: 'en',
+        image_url_fullxfull: k === 20 ? 'http://cdn.img.test/r20.jpg' : k % 10 === 0 ? `https://cdn.img.test/r${k}.jpg` : null,
+      })),
+    );
+    // Chưa cào: chi tiết hiện 100 đánh giá mới nhất từ nguồn.
+    const before = (await u.get('/api/list-ideas/products/2000001').expect(200)).body.product;
+    expect(before).toMatchObject({ reviewCount: 150, reviewsSavedAt: null });
+    expect(before.reviews).toHaveLength(100);
+
+    await u.post('/api/list-ideas/crawls').send({ q: '/listing/2000001' }).expect(201);
+    expect(ctx.listIdeas.calls.filter((c) => c.startsWith('reviews:2000001'))).toContain('reviews:2000001:100');
+    expect(await ctx.prisma.listIdeaReview.count({ where: { listingId: '2000001' } })).toBe(150);
+    const p = (await u.get('/api/list-ideas/products/2000001').expect(200)).body.product;
+    expect(p.reviewsSavedAt).toEqual(expect.any(String));
+    expect(p.reviews).toHaveLength(150);
+    expect(p.reviews[0]).toMatchObject({ rating: 5, text: 'Đẹp lắm 0', language: 'en', image: 'https://cdn.img.test/r0.jpg' });
+    expect(p.reviews[3].text).toBeNull();
+    expect(p.reviews[20].image).toBeNull();
+    expect(p.reviews.filter((r: { image: string | null }) => r.image)).toHaveLength(14);
+
+    // Xoá lần cào: sản phẩm và đánh giá đi theo.
+    const c = (await u.get('/api/list-ideas/crawls').expect(200)).body.crawls[0];
+    await u.delete(`/api/list-ideas/crawls/${c.id}`).expect((r) => expect([200, 204]).toContain(r.status));
+    expect(await ctx.prisma.listIdeaReview.count()).toBe(0);
+  });
+
   it('xoá: chỉ người cào hoặc Admin; sản phẩm không còn thuộc lần cào nào thì xoá theo', async () => {
     const u = await user();
     await createUser(ctx.prisma, { email: 'u2@x.com' });

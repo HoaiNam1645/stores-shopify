@@ -87,8 +87,9 @@ export class FakeListIdeas {
     return this.page([...this.items.values()].filter((l) => l.shop_id === Number(shopId)), o.limit, o.offset, o.sort);
   }
 
-  async reviews(listingId: string) {
+  async reviews(listingId: string, limit = 100, offset = 0) {
+    this.calls.push(`reviews:${listingId}:${offset}`);
     const r = this.reviewsOf.get(Number(listingId)) ?? [];
-    return { count: r.length, results: r };
+    return { count: r.length, results: r.slice(offset, offset + limit) };
   }
 }

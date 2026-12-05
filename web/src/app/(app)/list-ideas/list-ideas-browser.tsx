@@ -150,7 +150,7 @@ function CrawlBar({ res, q, sort, onDone }: { res: ListLookup; q: string; sort: 
   if (done) {
     return (
       <div role="status" className="alert alert-success li-crawlbar">
-        <span>Đã cào và lưu <strong>{done.count}</strong> sản phẩm{done.withReviews ? " (kèm đánh giá)" : ""}.</span>
+        <span>{single ? <>Đã cào và lưu sản phẩm kèm toàn bộ đánh giá (nội dung, ảnh).</> : <>Đã cào và lưu <strong>{done.count}</strong> sản phẩm{done.withReviews ? " (kèm đánh giá)" : ""}.</>}</span>
         <Link className="btn btn-sm" href={`/list-ideas?tab=saved&crawl=${done.id}`}>Xem trong Đã cào</Link>
       </div>
     );
@@ -177,9 +177,13 @@ function CrawlBar({ res, q, sort, onDone }: { res: ListLookup; q: string; sort: 
             </select>
           </>
         )}
-        <label className="check small">
-          <input type="checkbox" checked={withReviews} disabled={busy} onChange={(e) => setWithReviews(e.target.checked)} /> Kèm đánh giá 30 ngày (chậm hơn)
-        </label>
+        {single ? (
+          <span className="small muted">Kèm toàn bộ đánh giá (nội dung, ảnh)</span>
+        ) : (
+          <label className="check small">
+            <input type="checkbox" checked={withReviews} disabled={busy} onChange={(e) => setWithReviews(e.target.checked)} /> Kèm đánh giá 30 ngày (chậm hơn)
+          </label>
+        )}
         <button type="button" className="btn btn-primary btn-sm" disabled={busy || n === 0} onClick={() => void crawl()}>
           {busy ? `Đang cào ${n} sản phẩm…` : single ? "Xác nhận cào sản phẩm này" : `Xác nhận cào ${n} sản phẩm`}
         </button>

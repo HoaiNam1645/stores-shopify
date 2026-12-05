@@ -50,6 +50,11 @@ export interface RawListing {
 export interface RawReview {
   created_timestamp?: number | null;
   rating?: number | null;
+  /** Nội dung đánh giá (có thể rỗng). */
+  review?: string | null;
+  language?: string | null;
+  /** Ảnh người mua gửi kèm (tối đa một ảnh). */
+  image_url_fullxfull?: string | null;
 }
 
 export interface Page<T> {
@@ -160,7 +165,8 @@ export class ListIdeasClient {
     });
   }
 
-  reviews(listingId: string, limit = 100) {
-    return this.get<Page<RawReview>>(`/listings/${encodeURIComponent(listingId)}/reviews`, { limit });
+  /** Đánh giá của sản phẩm, mới nhất trước; tối đa 100 mỗi trang. */
+  reviews(listingId: string, limit = 100, offset = 0) {
+    return this.get<Page<RawReview>>(`/listings/${encodeURIComponent(listingId)}/reviews`, { limit, offset: offset || undefined });
   }
 }
