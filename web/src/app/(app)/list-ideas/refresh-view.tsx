@@ -196,7 +196,7 @@ export function RefreshDialog({ ids, imageTotal, onClose, onDone }: { ids: strin
           <legend className="small"><strong>Cách làm mới</strong></legend>
           <label className="rf-mode">
             <input type="radio" name="rf-mode" checked={mode === "year"} onChange={() => setMode("year")} />
-            <span><strong>Đổi năm</strong><span className="xs muted">Dịch mọi năm in trên thiết kế lên năm mới, giữ khoảng cách giữa các năm (lịch 2022-2023 → {/^\d{4}$/.test(year) ? `${year}-${Number(year) + 1}` : "năm mới"}); lịch có lưới ngày thì vẽ lại lưới theo năm mới.</span></span>
+            <span><strong>Đổi năm</strong><span className="xs muted">Mọi năm in trên thiết kế đổi thành đúng một năm mới, kể cả khoảng năm (lịch 2021-2022 → {/^\d{4}$/.test(year) ? year : "năm mới"}); lịch có lưới ngày thì vẽ lại lưới theo năm mới. Giữ nguyên màu sắc và mọi thứ khác.</span></span>
           </label>
           <label className="rf-mode">
             <input type="radio" name="rf-mode" checked={mode === "clean"} onChange={() => setMode("clean")} />

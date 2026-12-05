@@ -19,17 +19,18 @@ describe('làm mới mẫu', () => {
     }
   });
 
-  it('câu lệnh theo cách làm mới; đổi năm dịch cả khoảng năm', () => {
+  it('câu lệnh theo cách làm mới; đổi năm chỉ dùng một năm, kể cả khoảng năm', () => {
     const y = refreshPrompt('year', 2027, null);
     expect(y).toContain('2027 edition');
-    expect(y).toContain('"2022-2023" becomes "2027-2028"');
-    expect(y).toContain('"2022/23" becomes "2027/28"');
-    expect(y).not.toContain('replace every printed year');
+    expect(y).toContain('"2021-2022", "2022 - 2023" and "2022/23" all become "2027"');
+    expect(y).toContain('never a range like "2027-2028"');
+    expect(y).toContain('"20" above "27"');
+    expect(y).toContain('Do not change any colors');
     expect(refreshPrompt('clean', null, null)).toContain('Remove every date-related element');
     const custom = refreshPrompt('custom', null, 'đổi nền sang trắng');
     expect(custom).toContain('đổi nền sang trắng');
     expect(custom).not.toContain('Remove every');
-    expect(custom).toContain('Keep everything else exactly');
+    expect(custom).toContain('Change ONLY what is requested');
   });
 
   it('chi phí theo token', () => {

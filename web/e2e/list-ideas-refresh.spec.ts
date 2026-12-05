@@ -65,7 +65,7 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
   await page.getByRole("button", { name: "Làm mới 2 mẫu bằng AI" }).click();
   const dlg = page.getByRole("dialog");
   await expect(dlg.getByRole("textbox", { name: "Năm mới" })).toHaveValue("2027");
-  await expect(dlg.getByText("lịch 2022-2023 → 2027-2028")).toBeVisible();
+  await expect(dlg.getByText("lịch 2021-2022 → 2027")).toBeVisible();
   // Mặc định làm mọi ảnh: FMP1 có 3 ảnh + FMP2 1 ảnh.
   await expect(dlg.getByTestId("rf-estimate")).toContainText("≈ 0,240 USD");
   await expect(dlg.getByRole("button", { name: "Làm mới 2 mẫu (4 ảnh)" })).toBeVisible();

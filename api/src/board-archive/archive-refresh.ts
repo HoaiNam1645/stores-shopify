@@ -2,7 +2,9 @@
 export type RefreshMode = 'year' | 'clean' | 'custom';
 
 const KEEP =
-  'Keep everything else exactly as it is: the artwork, illustrations, layout, composition, colors, fonts, all other text and its spelling, and the canvas size. ' +
+  'Change ONLY what is requested above. Everything else must stay exactly as in the original image: the artwork, photos, people, faces, illustrations, layout, composition, crop, fonts, all other text and its spelling, and the canvas size. ' +
+  'Do not change any colors: keep the exact same hues, saturation, brightness, contrast, white balance and color grading everywhere, including the replaced text. ' +
+  'Do not retouch, restyle, sharpen, blur, smooth, recolor, enhance or "improve" anything. ' +
   'Do not add new elements, borders, watermarks or mockup backgrounds. The output must still be a flat print-ready design, not a photo.';
 
 /** Câu lệnh gửi AI sửa ảnh (tiếng Anh cho model). */
@@ -11,10 +13,11 @@ export function refreshPrompt(mode: RefreshMode, year: number | null, note: stri
   if (mode === 'year') {
     const y = year ?? new Date().getFullYear();
     parts.push(
-      `Update it to a ${y} edition by shifting every printed year forward by the same amount: the earliest year shown becomes ${y} and every other year keeps its distance from it. ` +
-        `For example a range "2022-2023" becomes "${y}-${y + 1}", "2022/23" becomes "${y}/${String((y + 1) % 100).padStart(2, '0')}", and a year split into stacked parts such as "20" above "22" is updated the same way. ` +
+      `Update it to a ${y} edition: replace every printed year with the single year ${y}. ` +
+        `A year range or two-year label also becomes just ${y}: for example "2021-2022", "2022 - 2023" and "2022/23" all become "${y}", never a range like "${y}-${y + 1}". ` +
+        `A year split into stacked parts such as "20" above "22" becomes "20" above "${String(y % 100).padStart(2, '0')}". ` +
         'Match the original font, size, color, effects and position of each replaced number.',
-      `If the design contains calendar grids of dates, redraw each grid so every date falls on the correct weekday for the same month in its shifted year, keeping the original grid style.`,
+      `If the design contains calendar grids of dates, redraw each grid so every date falls on the correct weekday for that month in ${y}, keeping the original grid style and colors.`,
     );
   } else if (mode === 'clean') {
     parts.push(
