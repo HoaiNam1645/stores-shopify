@@ -282,26 +282,39 @@ function groupPairs(g: Group) {
 }
 
 /** Tóm tắt trạng thái các bản của một mẫu: "2 chờ duyệt · 1 lỗi". */
-function GroupStatus({ items }: { items: RefreshItem[] }) {
-  const c = { wait: 0, run: 0, pending: 0, kept: 0, rejected: 0, failed: 0 };
-  for (const i of items) {
-    if (i.status === "QUEUED") c.wait++;
-    else if (i.status === "RUNNING") c.run++;
-    else if (i.status === "FAILED") c.failed++;
-    else if (i.kept === true) c.kept++;
-    else if (i.kept === false) c.rejected++;
-    else c.pending++;
-  }
+/** Số bản AI theo trạng thái của một mẫu. */
+export interface AiCounts { queued: number; running: number; pending: number; kept: number; rejected: number; failed: number }
+
+/** Các chip trạng thái AI (chỉ hiện trạng thái có số > 0). Dùng chung cho tab AI và thẻ mẫu ở kho. */
+export function AiChips({ c }: { c: AiCounts }) {
   return (
     <>
       {c.pending > 0 && <span className="chip chip-warning">{n(c.pending)} chờ duyệt</span>}
-      {c.run > 0 && <span className="chip chip-info">{n(c.run)} AI đang làm</span>}
-      {c.wait > 0 && <span className="chip chip-neutral">{n(c.wait)} chờ làm</span>}
+      {c.running > 0 && <span className="chip chip-info">{n(c.running)} AI đang làm</span>}
+      {c.queued > 0 && <span className="chip chip-neutral">{n(c.queued)} chờ làm</span>}
       {c.kept > 0 && <span className="chip chip-success">✓ {n(c.kept)} đã giữ</span>}
       {c.rejected > 0 && <span className="chip chip-neutral">{n(c.rejected)} đã bỏ</span>}
       {c.failed > 0 && <span className="chip chip-danger">{n(c.failed)} lỗi</span>}
     </>
   );
+}
+
+/** Đếm bản AI theo trạng thái. */
+export function aiCounts(items: RefreshItem[]): AiCounts {
+  const c: AiCounts = { queued: 0, running: 0, pending: 0, kept: 0, rejected: 0, failed: 0 };
+  for (const i of items) {
+    if (i.status === "QUEUED") c.queued++;
+    else if (i.status === "RUNNING") c.running++;
+    else if (i.status === "FAILED") c.failed++;
+    else if (i.kept === true) c.kept++;
+    else if (i.kept === false) c.rejected++;
+    else c.pending++;
+  }
+  return c;
+}
+
+function GroupStatus({ items }: { items: RefreshItem[] }) {
+  return <AiChips c={aiCounts(items)} />;
 }
 
 const STATES = [

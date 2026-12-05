@@ -756,6 +756,8 @@ dialog.modal.li-lookup-modal[open] { display: flex; flex-direction: column; }
 .ar-board-info a { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ar-board-info a:hover { text-decoration: underline; }
 .ar-active { margin-left: 6px; font-size: 11px; vertical-align: middle; }
+.ar-ai { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.ar-ai .chip { font-size: 11px; }
 
 /* Làm mới mẫu bằng AI */
 .seg { display: inline-flex; gap: 2px; padding: 3px; background: var(--neutral-chip); border-radius: 10px; align-self: flex-start; max-width: 100%; flex-wrap: wrap; }

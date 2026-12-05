@@ -303,12 +303,32 @@ export class BoardArchiveService implements OnApplicationBootstrap {
     ]);
     const covers = await this.prisma.archiveImage.findMany({ where: { id: { in: rows.map((r) => r.coverId).filter((x): x is string => !!x) } }, select: { id: true } });
     const ok = new Set(covers.map((c) => c.id));
+    const ai = await this.aiCounts(rows.map((r) => r.id));
     return {
-      cards: rows.map((c) => ({ id: c.id, code: c.code, prefix: c.prefix, name: c.name, listName: c.listName, boardId: c.boardId, active: !!c.activeAt, refreshed: c.refreshes[0] ? `/api/board-archive/refresh/images/${c.refreshes[0].id}?size=thumb` : null, imageCount: c.imageCount, bytes: Number(c.bytes), cover: c.coverId && ok.has(c.coverId) ? imgUrl(c.coverId, true) : null })),
+      cards: rows.map((c) => ({ id: c.id, code: c.code, prefix: c.prefix, name: c.name, listName: c.listName, boardId: c.boardId, active: !!c.activeAt, refreshed: c.refreshes[0] ? `/api/board-archive/refresh/images/${c.refreshes[0].id}?size=thumb` : null, ai: ai.get(c.id) ?? null, imageCount: c.imageCount, bytes: Number(c.bytes), cover: c.coverId && ok.has(c.coverId) ? imgUrl(c.coverId, true) : null })),
       total,
       page: f.page,
       pages: Math.max(1, Math.ceil(total / PAGE)),
     };
+  }
+
+  /** Số bản làm mới bằng AI theo trạng thái của từng mẫu (giống cách đếm ở tab AI). Mẫu chưa từng làm mới thì không có trong map. */
+  private async aiCounts(cardIds: string[]) {
+    const out = new Map<string, { queued: number; running: number; pending: number; kept: number; rejected: number; failed: number }>();
+    if (!cardIds.length) return out;
+    const groups = await this.prisma.archiveRefresh.groupBy({ by: ['cardId', 'status', 'kept'], where: { cardId: { in: cardIds } }, _count: { _all: true } });
+    for (const g of groups) {
+      const c = out.get(g.cardId) ?? { queued: 0, running: 0, pending: 0, kept: 0, rejected: 0, failed: 0 };
+      const n = g._count._all;
+      if (g.status === 'QUEUED') c.queued += n;
+      else if (g.status === 'RUNNING') c.running += n;
+      else if (g.status === 'FAILED') c.failed += n;
+      else if (g.kept === true) c.kept += n;
+      else if (g.kept === false) c.rejected += n;
+      else c.pending += n;
+      out.set(g.cardId, c);
+    }
+    return out;
   }
 
   /** Tổng quan và bộ lọc: theo tiền tố, theo list. */

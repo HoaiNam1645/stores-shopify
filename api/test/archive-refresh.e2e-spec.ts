@@ -74,6 +74,10 @@ describe('Làm mới mẫu Trello bằng AI', () => {
     const done = (await u.get('/api/board-archive/cards?refreshed=1').expect(200)).body;
     expect(done.cards.map((c: { code: string; refreshed: string }) => [c.code, c.refreshed])).toEqual([['FMP125', `/api/board-archive/refresh/images/${item.id}?size=thumb`]]);
     expect((await u.get('/api/board-archive/cards?refreshed=0').expect(200)).body.cards.map((c: { code: string }) => c.code)).toEqual(['SPT7']);
+    // Mỗi mẫu kèm số bản AI theo trạng thái.
+    const zero = { queued: 0, running: 0, pending: 0, kept: 0, rejected: 0, failed: 0 };
+    const all = (await u.get('/api/board-archive/cards').expect(200)).body.cards;
+    expect(Object.fromEntries(all.map((c: { code: string; ai: unknown }) => [c.code, c.ai]))).toEqual({ FMP125: { ...zero, kept: 1 }, SPT7: { ...zero, rejected: 1 } });
     expect((await u.get('/api/board-archive/facets').expect(200)).body.refreshed).toBe(1);
     expect((await u.get('/api/board-archive/cards/c1').expect(200)).body.card.refreshes).toHaveLength(1);
   });

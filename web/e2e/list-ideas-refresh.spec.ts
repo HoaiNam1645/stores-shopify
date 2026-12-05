@@ -7,7 +7,9 @@ test.use({ storageState: ADMIN_STATE });
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
 
 test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm lại", async ({ page }) => {
-  const cards = [1, 2, 3].map((i) => ({ id: `c${i}`, code: `FMP${i}`, prefix: "FMP", name: `FMP${i}-lich`, listName: "Lịch 2021", imageCount: i === 1 ? 3 : 1, bytes: 1000, cover: `/api/board-archive/images/i${i}?size=thumb`, active: true, refreshed: null as string | null }));
+  const cards = [1, 2, 3].map((i) => ({ id: `c${i}`, code: `FMP${i}`, prefix: "FMP", name: `FMP${i}-lich`, listName: "Lịch 2021", imageCount: i === 1 ? 3 : 1, bytes: 1000, cover: `/api/board-archive/images/i${i}?size=thumb`, active: true, refreshed: null as string | null, ai: null as object | null }));
+  // FMP3 đã có bản AI ở nhiều trạng thái: thẻ ở kho phải hiện đủ.
+  cards[2].ai = { queued: 1, running: 1, pending: 2, kept: 1, rejected: 1, failed: 1 };
   const item = (i: number, over: object = {}) => ({ id: `r${i}`, cardId: `c${i}`, code: `FMP${i}`, name: `FMP${i}-lich`, status: "DONE", mode: "year", year: 2027, note: null, error: null, kept: null as boolean | null, width: 1024, height: 768, costUsd: 0.05 as number | null, createdAt: "2026-12-03T00:00:00Z", finishedAt: "2026-12-03T00:01:00Z", source: `/api/board-archive/images/i${i}?size=thumb`, sourceFull: `/api/board-archive/images/i${i}`, result: `/api/board-archive/refresh/images/r${i}?size=thumb`, resultFull: `/api/board-archive/refresh/images/r${i}`, ...over });
   let items: ReturnType<typeof item>[] = [];
   const posts: { path: string; body: unknown }[] = [];
@@ -55,6 +57,9 @@ test("làm mới mẫu bằng AI: gửi yêu cầu, so sánh, giữ, bỏ, làm 
 
   await page.goto("/list-ideas?source=archive");
   await hideDevOverlay(page);
+  const ai3 = page.getByLabel("AI FMP3");
+  for (const t of ["2 chờ duyệt", "1 AI đang làm", "1 chờ làm", "✓ 1 đã giữ", "1 đã bỏ", "1 lỗi"]) await expect(ai3.getByText(t, { exact: true })).toBeVisible();
+  await expect(page.getByLabel("AI FMP1")).toHaveCount(0);
   await page.getByRole("checkbox", { name: "Chọn FMP1" }).check();
   await page.getByRole("checkbox", { name: "Chọn FMP2" }).check();
   await page.getByRole("button", { name: "Làm mới 2 mẫu bằng AI" }).click();

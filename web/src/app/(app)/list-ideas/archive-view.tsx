@@ -6,7 +6,7 @@ import { ConfirmDialog, Modal } from "@/components/dialogs";
 import { usePreview } from "@/components/image-preview";
 import { useUser } from "@/components/user-context";
 import { api, ApiError } from "@/lib/api";
-import { modeText, RefreshDialog, RefreshView, type RefreshItem, type RefreshSummary } from "./refresh-view";
+import { AiChips, aiCounts, modeText, RefreshDialog, RefreshView, type AiCounts, type RefreshItem, type RefreshSummary } from "./refresh-view";
 
 interface ArchiveCard {
   id: string;
@@ -21,6 +21,8 @@ interface ArchiveCard {
   active: boolean;
   /** Ảnh nhỏ của bản làm mới đang giữ (null = chưa làm mới). */
   refreshed?: string | null;
+  /** Số bản làm mới bằng AI theo trạng thái (null = chưa từng làm mới). */
+  ai?: AiCounts | null;
 }
 interface ArchiveImage {
   id: string;
@@ -305,7 +307,7 @@ function CardDetail({ id, onClose, onDelete, onActive, onRefresh }: { id: string
         <div className="stack" style={{ gap: 12 }}>
           <p className="small" style={{ overflowWrap: "anywhere" }}>
             {card.active && <span className="chip chip-success" style={{ marginRight: 6 }}>✓ Đã xác nhận</span>}
-            {card.refreshed && <span className="chip chip-info" style={{ marginRight: 6 }}>✨ Đã làm mới</span>}
+            {!!card.refreshes?.length && <span className="ar-ai" style={{ marginRight: 6 }} aria-label="Trạng thái AI"><span className="xs muted">✨ AI</span><AiChips c={aiCounts(card.refreshes)} /></span>}
             {card.name}
           </p>
           <p className="xs muted">
@@ -645,8 +647,13 @@ function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
                   <strong className="small">
                     {c.code}
                     {c.active && <span className="chip chip-success ar-active" title="Đã xác nhận dùng để làm lại mockup">✓ Đã xác nhận</span>}
-                    {c.refreshed && <span className="chip chip-info ar-active" title="Đã có bản làm mới bằng AI được giữ">✨ Đã làm mới</span>}
                   </strong>
+                  {c.ai && (
+                    <span className="ar-ai" aria-label={`AI ${c.code}`}>
+                      <span className="xs muted">✨ AI</span>
+                      <AiChips c={c.ai} />
+                    </span>
+                  )}
                   <span className="xs muted ar-name" title={c.name}>{c.name}</span>
                   <span className="xs muted">{c.imageCount} ảnh · {size(c.bytes)}</span>
                 </div>
