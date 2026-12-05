@@ -45,7 +45,11 @@ export function refreshSize(width: number | null, height: number | null): string
   const up = px * scale * scale < MIN_PX;
   const s = up ? Math.sqrt(MIN_PX / px) : scale;
   const r16 = (v: number) => (up ? Math.ceil((v * s) / 16) : Math.floor((v * s) / 16)) * 16;
-  return `${r16(width)}x${r16(height)}`;
+  const w = r16(width);
+  const h = r16(height);
+  // Ảnh sát ngưỡng dưới: làm tròn xuống bội 16 có thể tụt dưới mức tối thiểu (1005×655 → 992×640) thì làm tròn lên.
+  if (w * h < MIN_PX) return `${Math.ceil((width * s) / 16) * 16}x${Math.ceil((height * s) / 16) * 16}`;
+  return `${w}x${h}`;
 }
 
 /** Số token một lần gọi AI (usage trong kết quả trả về). */

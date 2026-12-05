@@ -6,10 +6,11 @@ describe('làm mới mẫu', () => {
     expect(refreshSize(1375, 781)).toBe('1360x768'); // ảnh bìa điển hình: giữ ~1 MP
     expect(refreshSize(1200, 900)).toBe('1200x896');
     expect(refreshSize(500, 500)).toBe('816x816'); // nhỏ quá: nâng lên tối thiểu ~0,66 MP
+    expect(refreshSize(1005, 655)).toBe('1008x656'); // sát ngưỡng: làm tròn xuống sẽ dưới tối thiểu
     expect(refreshSize(3000, 9000)).toBe('848x2560');
     expect(refreshSize(100, 400)).toBe('auto');
     expect(refreshSize(null, 10)).toBe('auto');
-    for (const s of [refreshSize(4961, 3508), refreshSize(2550, 3300), refreshSize(5202, 3375), refreshSize(700, 600)]) {
+    for (const s of [refreshSize(4961, 3508), refreshSize(2550, 3300), refreshSize(5202, 3375), refreshSize(700, 600), refreshSize(1005, 655), refreshSize(1010, 650), refreshSize(820, 800)]) {
       const [w, h] = s.split('x').map(Number);
       expect(w! % 16 + h! % 16).toBe(0);
       expect(Math.max(w!, h!)).toBeLessThanOrEqual(2560);
