@@ -14,6 +14,7 @@ import { OptionsPrices } from "./options-prices";
 import { StorefrontCard, StorefrontDialog } from "./storefront-preview";
 import { PriceSourceControl } from "./price-source";
 import { TemplateSuggestBox } from "./template-suggest";
+import { BRAND } from "@/lib/brand";
 
 interface TemplateItem {
   id: string;
@@ -395,7 +396,7 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
               <h2 id="h-images"><span className="step-no">2.</span> Ảnh</h2>
               <span className="xs muted">Kéo để đổi thứ tự · ảnh đầu là ảnh chính · gán ảnh cho màu để khách chọn màu thấy đúng ảnh</span>
             </div>
-            {preparing && <p className="muted small" role="status">Đang tải ảnh từ TikTok về Macor…</p>}
+            {preparing && <p className="muted small" role="status">Đang tải ảnh từ TikTok về {BRAND}…</p>}
             <ImagesSection images={images} onChange={changeImages} options={preview?.options ?? []} disabled={disabled} onBusyChange={setUploadingImages} />
           </section>
 

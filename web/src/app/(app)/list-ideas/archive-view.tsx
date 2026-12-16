@@ -7,6 +7,7 @@ import { usePreview } from "@/components/image-preview";
 import { useUser } from "@/components/user-context";
 import { api, ApiError } from "@/lib/api";
 import { AiChips, aiCounts, modeText, RefreshDialog, RefreshView, type AiCounts, type RefreshItem, type RefreshSummary } from "./refresh-view";
+import { BRAND } from "@/lib/brand";
 
 interface ArchiveCard {
   id: string;
@@ -630,7 +631,7 @@ function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
       ) : cards.length === 0 ? (
         <div className="card empty">
           <div className="title">{filter.q || filter.prefix || filter.list || filter.board || filter.active || filter.refreshed ? "Không có mẫu khớp bộ lọc" : "Kho mẫu Trello trống"}</div>
-          <p className="muted">{admin ? "Thêm board Trello rồi bấm “Cào” để lấy ảnh các mẫu về Macor." : "Admin chưa cào mẫu nào."}</p>
+          <p className="muted">{admin ? `Thêm board Trello rồi bấm “Cào” để lấy ảnh các mẫu về ${BRAND}.` : "Admin chưa cào mẫu nào."}</p>
         </div>
       ) : (
         <>
@@ -690,7 +691,7 @@ function ArchiveGrid({ onQueued }: { onQueued: () => void }) {
         onConfirm={() => void doDelete()}
         onCancel={() => setConfirm(null)}
       >
-        Ảnh của mẫu bị xoá khỏi Macor và lần cào sau không lấy lại. Card trên Trello không bị ảnh hưởng.
+        Ảnh của mẫu bị xoá khỏi {BRAND} và lần cào sau không lấy lại. Card trên Trello không bị ảnh hưởng.
       </ConfirmDialog>
       {toast && (
         <div className="undo-toast" role="status">

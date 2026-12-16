@@ -8,6 +8,7 @@ import { DataTable } from "@/components/data-table";
 import { api, ApiError } from "@/lib/api";
 import { count, dm, money, moneyShort, pct, pctAxis, rangeOf, rangeText, syncText, type CompareMode, type Kpi } from "@/lib/analytics";
 import { KpiCard, PeriodFilters, type FilterState } from "../filters";
+import { BRAND } from "@/lib/brand";
 
 interface Group {
   key: string;
@@ -277,14 +278,14 @@ export function StoreAnalytics() {
 
       <section className="stack" aria-labelledby="an-macor" style={{ gap: 12 }}>
         <div>
-          <h2 id="an-macor">Sản phẩm đăng từ Macor</h2>
+          <h2 id="an-macor">Sản phẩm đăng từ {BRAND}</h2>
           <p className="small muted">Sessions = lượt vào thẳng trang sản phẩm (trang đích). Shopify chưa cung cấp lượt xem/thêm giỏ theo từng sản phẩm qua API; chuyển đổi = đơn / sessions trang đích, dưới 1% tô đỏ.</p>
         </div>
         <DataTable
-          label="Sản phẩm đăng từ Macor"
+          label={`Sản phẩm đăng từ ${BRAND}`}
           rows={data.macorProducts}
           rowKey={(p) => p.listingId}
-          empty="Chưa có sản phẩm nào đăng từ Macor lên store này"
+          empty={`Chưa có sản phẩm nào đăng từ ${BRAND} lên store này`}
           columns={[
             {
               key: "title",

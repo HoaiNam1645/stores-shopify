@@ -1,3 +1,5 @@
+import { BRAND_SLUG } from './brand.js';
+
 export interface AppEnv {
   port: number;
   databaseUrl: string;
@@ -32,7 +34,7 @@ export interface AppEnv {
 function spacesFromEnv(): AppEnv['spaces'] {
   const e = process.env;
   if (!e.SPACES_BUCKET || !e.SPACES_KEY || !e.SPACES_SECRET) return null;
-  const prefix = (e.SPACES_PREFIX ?? 'macor').replace(/^\/+|\/+$/g, '');
+  const prefix = (e.SPACES_PREFIX ?? BRAND_SLUG).replace(/^\/+|\/+$/g, '');
   // Bucket dùng chung với hệ thống khác: bắt buộc có thư mục riêng.
   if (!prefix) throw new Error('SPACES_PREFIX không được để trống (bucket dùng chung)');
   return {

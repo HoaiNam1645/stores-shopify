@@ -7,6 +7,7 @@ import { DataTable } from "@/components/data-table";
 import { api, ApiError } from "@/lib/api";
 import { count, dm, money, moneyShort, pct, rangeOf, syncText, type Kpi } from "@/lib/analytics";
 import { KpiCard, PeriodFilters, type FilterState } from "./filters";
+import { BRAND } from "@/lib/brand";
 
 interface Headline {
   totalSales: Kpi;
@@ -214,7 +215,7 @@ export function AnalyticsOverview() {
             <section className="stack" aria-labelledby="an-top" style={{ gap: 12 }}>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <h2 id="an-top">Sản phẩm bán chạy</h2>
-                <label className="check small"><input type="checkbox" checked={onlyMacor} onChange={(e) => setOnlyMacor(e.target.checked)} /> Chỉ sản phẩm đăng từ Macor</label>
+                <label className="check small"><input type="checkbox" checked={onlyMacor} onChange={(e) => setOnlyMacor(e.target.checked)} /> Chỉ sản phẩm đăng từ {BRAND}</label>
               </div>
               <DataTable
                 label="Sản phẩm bán chạy"
@@ -228,7 +229,7 @@ export function AnalyticsOverview() {
                     render: (p) => (
                       <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
                         {p.listingId ? <Link href={`/publish/${p.listingId}`} title={p.title} style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</Link> : <span title={p.title} style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</span>}
-                        {p.macor && <span className="chip chip-info" style={{ height: 20, fontSize: 11, flex: "none" }}>Macor</span>}
+                        {p.macor && <span className="chip chip-info" style={{ height: 20, fontSize: 11, flex: "none" }}>{BRAND}</span>}
                       </div>
                     ),
                   },
@@ -241,11 +242,11 @@ export function AnalyticsOverview() {
             <section className="card" aria-labelledby="an-tpl" style={{ gap: 14 }}>
               <h2 id="an-tpl">Doanh thu theo template</h2>
               {tplMax > 0 ? (
-                <HBars rows={data.byTemplate.map((x) => ({ key: x.name, label: x.name, value: x.sales, share: tplTotal ? x.sales / tplTotal : null, muted: x.name === "Không đăng từ Macor" }))} format={(n) => money(n, cur)} />
+                <HBars rows={data.byTemplate.map((x) => ({ key: x.name, label: x.name, value: x.sales, share: tplTotal ? x.sales / tplTotal : null, muted: x.name === `Không đăng từ ${BRAND}` }))} format={(n) => money(n, cur)} />
               ) : (
                 <p className="small muted">Chưa có đơn trong kỳ</p>
               )}
-              <p className="xs muted">Chỉ tính sản phẩm có trong lịch sử đăng của Macor; phần còn lại gom vào “Không đăng từ Macor”.</p>
+              <p className="xs muted">Chỉ tính sản phẩm có trong lịch sử đăng của {BRAND}; phần còn lại gom vào “Không đăng từ {BRAND}”.</p>
             </section>
           </div>
         </>

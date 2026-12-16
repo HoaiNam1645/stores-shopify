@@ -9,6 +9,7 @@ import { api, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { DAY_SALES_HINT, n, priceText, type IdeaDetail as Detail, type IdeaListing, type IdeaVariant } from "@/lib/ideas";
 import { TARGET_LABEL } from "@/lib/listing-types";
+import { BRAND } from "@/lib/brand";
 
 const PAGE = 25;
 
@@ -253,7 +254,7 @@ export function IdeaDetail() {
       </div>
 
       <p className="xs muted">
-        Feline đồng bộ với TikTok: {d.felineSyncedAt ? formatDateTime(d.felineSyncedAt) : "—"} · Lưu tại Macor: {d.fetchedAt ? formatDateTime(d.fetchedAt) : "—"}
+        Feline đồng bộ với TikTok: {d.felineSyncedAt ? formatDateTime(d.felineSyncedAt) : "—"} · Lưu tại {BRAND}: {d.fetchedAt ? formatDateTime(d.fetchedAt) : "—"}
       </p>
     </>
   );

@@ -7,6 +7,7 @@ import { api, ApiError } from "@/lib/api";
 import type { CrawlSummary, ListIdeaItem, ListIdeaShop } from "@/lib/list-ideas";
 import { collectionInfo, parseStoreInput, product, productsPage, storeInfo, StoreError, toIdeaItem, toImportItem, type StoreInfo, type StoreInput } from "@/lib/shopify-store";
 import { IdeaCard, ShopCard, SourceSelect } from "./list-ideas-browser";
+import { BRAND } from "@/lib/brand";
 
 const PAGE = 48;
 const LIMITS = [48, 100, 200, 500];
@@ -73,7 +74,7 @@ function StoreCrawlBar({ data, onDone }: { data: Loaded; onDone: (c: CrawlSummar
       const items = raws.map(toImportItem);
       let crawl: CrawlSummary | null = null;
       for (let i = 0; i < items.length; i += 100) {
-        setBusy(`Đang lưu vào Macor: ${Math.min(i + 100, items.length)}/${items.length}…`);
+        setBusy(`Đang lưu vào ${BRAND}: ${Math.min(i + 100, items.length)}/${items.length}…`);
         const r = await api<{ crawl: CrawlSummary }>("/list-ideas/imports", {
           body: {
             kind: input.kind,
@@ -114,7 +115,7 @@ function StoreCrawlBar({ data, onDone }: { data: Loaded; onDone: (c: CrawlSummar
             <Link href={`/list-ideas?tab=saved&crawl=${data.saved.id}`}>Xem bản đã cào</Link>. Cào lại sẽ cập nhật bản đó.
           </>
         ) : (
-          "Dữ liệu đọc thẳng từ store qua trình duyệt của bạn; xác nhận cào thì lưu vào Macor (kèm option, biến thể, giá từng biến thể)."
+          `Dữ liệu đọc thẳng từ store qua trình duyệt của bạn; xác nhận cào thì lưu vào ${BRAND} (kèm option, biến thể, giá từng biến thể).`
         )}
       </div>
       <div className="row" style={{ gap: 10 }}>

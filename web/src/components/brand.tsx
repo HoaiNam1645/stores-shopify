@@ -1,3 +1,5 @@
+import { BRAND } from "@/lib/brand";
+
 export function Brand() {
   return (
     <div className="row" style={{ gap: 10 }}>
@@ -16,9 +18,9 @@ export function Brand() {
           fontSize: 15,
         }}
       >
-        M
+        {BRAND.charAt(0).toUpperCase()}
       </div>
-      <div style={{ fontSize: 16, fontWeight: 600 }}>Macor Listing</div>
+      <div style={{ fontSize: 16, fontWeight: 600 }}>{BRAND} Listing</div>
     </div>
   );
 }

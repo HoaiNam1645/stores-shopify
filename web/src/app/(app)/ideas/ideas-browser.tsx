@@ -8,6 +8,7 @@ import { api, ApiError } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import { MAX_BATCH, useIdeaSelection } from "@/lib/idea-selection";
 import { DAY_SALES_HINT, n, priceText, SORTS, type IdeaProduct, type IdeaStore, type IdeaSummary, type IdeaSyncRun } from "@/lib/ideas";
+import { BRAND } from "@/lib/brand";
 
 const PER_PAGE = 48;
 const errText = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
@@ -155,7 +156,7 @@ export function IdeasBrowser() {
       <div className="page-head">
         <div>
           <h1>Ideas TikTok</h1>
-          <p className="sub">Sản phẩm đang bán trên các shop TikTok của team {s?.team ?? "G024"} (lấy từ Feline). Dữ liệu lưu tại Macor; bấm Đồng bộ khi cần số mới.</p>
+          <p className="sub">Sản phẩm đang bán trên các shop TikTok của team {s?.team ?? "G024"} (lấy từ Feline). Dữ liệu lưu tại {BRAND}; bấm Đồng bộ khi cần số mới.</p>
         </div>
       </div>
 
@@ -194,7 +195,7 @@ export function IdeasBrowser() {
       {empty ? (
         <div className="card empty">
           <div className="title">Chưa có sản phẩm</div>
-          <p className="muted">{isAdmin ? "Bấm Đồng bộ để kéo sản phẩm TikTok từ Feline về Macor." : "Nhờ Admin bấm Đồng bộ để kéo sản phẩm TikTok về."}</p>
+          <p className="muted">{isAdmin ? `Bấm Đồng bộ để kéo sản phẩm TikTok từ Feline về ${BRAND}.` : "Nhờ Admin bấm Đồng bộ để kéo sản phẩm TikTok về."}</p>
         </div>
       ) : (
         <>

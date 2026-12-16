@@ -7,6 +7,7 @@ import { DataTable } from "@/components/data-table";
 import { api, ApiError } from "@/lib/api";
 import { money, priceRange } from "@/lib/listing-types";
 import type { TemplateConfig } from "@/lib/template-types";
+import { BRAND } from "@/lib/brand";
 
 interface Draft {
   name: string;
@@ -112,7 +113,7 @@ export function TemplateImport() {
           <div>
             <h1>Nhập template từ JSON</h1>
             <p className="sub">
-              Dán hoặc kéo thả file JSON: danh sách option và biến thể, sản phẩm Shopify (REST hoặc GraphQL), template xuất từ Macor, hoặc nhiều template trong một mảng. Hệ thống tự chuyển, đối chiếu lại từng biến thể và báo chỗ cần sửa trước khi tạo.
+              Dán hoặc kéo thả file JSON: danh sách option và biến thể, sản phẩm Shopify (REST hoặc GraphQL), template xuất từ {BRAND}, hoặc nhiều template trong một mảng. Hệ thống tự chuyển, đối chiếu lại từng biến thể và báo chỗ cần sửa trước khi tạo.
             </p>
           </div>
         </div>

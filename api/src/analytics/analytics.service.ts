@@ -6,6 +6,10 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { compareRange, daysOf, fromDate, isDay, lengthOf, pctChange, ratio, round2, todayIn, toDate, weekStart, type DayRange } from './analytics-math.js';
 import { BREAKDOWN_DAYS } from './analytics-sync.service.js';
 import { FxService } from './fx.service.js';
+import { BRAND_NAME } from '../common/brand.js';
+
+/** Nhóm sản phẩm không có trong lịch sử đăng của hệ thống. */
+const NOT_LISTED = `Không đăng từ ${BRAND_NAME}`;
 
 const day = z.string().refine(isDay, 'Ngày dạng YYYY-MM-DD');
 const baseQuery = z
@@ -201,7 +205,7 @@ export class AnalyticsService {
     const byTemplate = new Map<string, number>();
     for (const p of prodAgg.values()) {
       const m = macor.get(`${p.storeId}|${p.key}`);
-      const name = m ? m.listing.templateName : 'Không đăng từ Macor';
+      const name = m ? m.listing.templateName : NOT_LISTED;
       byTemplate.set(name, (byTemplate.get(name) ?? 0) + p.sales);
     }
 
@@ -224,7 +228,7 @@ export class AnalyticsService {
       totals,
       stores: storeRows,
       topProducts,
-      byTemplate: [...byTemplate.entries()].map(([name, sales]) => ({ name, sales: round2(sales) })).sort((a, b) => (a.name === 'Không đăng từ Macor' ? 1 : b.name === 'Không đăng từ Macor' ? -1 : b.sales - a.sales)),
+      byTemplate: [...byTemplate.entries()].map(([name, sales]) => ({ name, sales: round2(sales) })).sort((a, b) => (a.name === NOT_LISTED ? 1 : b.name === NOT_LISTED ? -1 : b.sales - a.sales)),
       warnings,
       lastSyncedAt: stores.map((s) => s.analyticsSyncedAt).filter((d): d is Date => !!d).sort((x, y) => x.getTime() - y.getTime()).at(-1) ?? null,
     };

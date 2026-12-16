@@ -1,5 +1,6 @@
 import { MAX_OPTIONS, RESERVED_KEYS, templateConfigSchema, type TemplateConfig, type TemplateConfigInput } from './template-config.js';
 import { analyze, slugify, stripDiacritics, VARIANT_SEPARATOR } from './template-engine.js';
+import { BRAND_NAME } from '../common/brand.js';
 
 /**
  * Nhập template từ JSON "linh hoạt": đọc nhiều kiểu dữ liệu sản phẩm/template phổ biến và đưa về
@@ -581,7 +582,7 @@ function convertOwn(o: Obj, index: number): ImportedTemplate {
     notes: str(o.notes),
     config: r.data,
     report: {
-      source: 'Template Macor',
+      source: `Template ${BRAND_NAME}`,
       mapped: [`Giữ nguyên cấu hình: ${r.data.options.length} option, ${r.data.groups.length} nhóm giá, ${a.variantCount} biến thể`],
       warnings: a.errors.map((e) => `Template còn lỗi: ${e.message}`),
       ignored: [],

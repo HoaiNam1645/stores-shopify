@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Slot } from './mockup-slots.js';
+import { BRAND_SLUG } from '../common/brand.js';
 
 const RENDER_DIR = path.resolve(import.meta.dirname, '../../render');
 const SCRIPT = path.join(RENDER_DIR, 'mockup_worker.py');
@@ -128,7 +129,7 @@ export class MockupEngine implements OnModuleDestroy {
   private readonly logger = new Logger(MockupEngine.name);
   private readonly workers: Worker[];
   private readonly waiting: (() => void)[] = [];
-  readonly cacheDir = path.join(os.tmpdir(), 'macor-mockup');
+  readonly cacheDir = path.join(os.tmpdir(), `${BRAND_SLUG}-mockup`);
 
   constructor() {
     const venv = path.join(RENDER_DIR, '.venv', 'bin', 'python');

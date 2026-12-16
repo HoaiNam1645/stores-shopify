@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import { BRAND } from "@/lib/brand";
 
 const inter = Inter({
   variable: "--font-inter",
@@ -8,7 +9,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: { default: "Macor Listing", template: "%s · Macor Listing" },
+  title: { default: `${BRAND} Listing`, template: `%s · ${BRAND} Listing` },
   description: "Quản lý store và đăng sản phẩm theo template",
 };
 

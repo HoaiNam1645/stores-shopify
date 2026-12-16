@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useMemo, useSyncExternalStore } from "react";
+import { BRAND_SLUG } from "@/lib/brand";
 
 /** Số sản phẩm tối đa mỗi lô đăng (khớp với API). */
 export const MAX_BATCH = 50;
@@ -22,8 +23,8 @@ export const LIST_IDEAS_STORE = 0;
 export const ideaHref = (x: { storeId: number; productId: string; href?: string }) =>
   x.href ?? (x.storeId === LIST_IDEAS_STORE ? `/list-ideas/${x.productId}` : `/ideas/${x.storeId}/${x.productId}`);
 
-const KEY = "macor.ideas.selection";
-const EVENT = "macor-ideas-selection";
+const KEY = `${BRAND_SLUG}.ideas.selection`;
+const EVENT = `${BRAND_SLUG}-ideas-selection`;
 
 export const ideaKey = (x: { storeId: number; productId: string }) => `${x.storeId}:${x.productId}`;
 

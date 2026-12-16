@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ShopifyClient, ShopifyRequestError, type GraphqlResult } from '../stores/shopify.client.js';
+import { BRAND_NAME, BRAND_SLUG } from '../common/brand.js';
 
 /** Lỗi nghiệp vụ Shopify trả về (userErrors): sai dữ liệu, handle trùng… Thông báo hiển thị được cho người dùng. */
 export class ShopifyUserError extends Error {
@@ -11,7 +12,7 @@ export class ShopifyUserError extends Error {
   }
 }
 
-export const LISTING_NS = 'macor';
+export const LISTING_NS = BRAND_SLUG;
 export const LISTING_ID_KEY = 'listing_id';
 export const PERSONALIZATION_KEY = 'personalization';
 
@@ -77,8 +78,8 @@ export class ShopifyCatalog {
     );
     const have = new Map(d.metafieldDefinitions.nodes.map((n) => [n.key, n.type.name]));
     const wanted = [
-      { key: LISTING_ID_KEY, type: 'id', name: 'Macor: mã lượt đăng', description: 'Khoá chống tạo trùng khi Macor Listing đăng lại' },
-      { key: PERSONALIZATION_KEY, type: 'json', name: 'Macor: form cá nhân hoá', description: 'Cấu hình form cá nhân hoá cho block mc-personalize' },
+      { key: LISTING_ID_KEY, type: 'id', name: `${BRAND_NAME}: mã lượt đăng`, description: `Khoá chống tạo trùng khi ${BRAND_NAME} đăng lại` },
+      { key: PERSONALIZATION_KEY, type: 'json', name: `${BRAND_NAME}: form cá nhân hoá`, description: 'Cấu hình form cá nhân hoá cho block mc-personalize' },
     ];
     for (const w of wanted) {
       const existing = have.get(w.key);
