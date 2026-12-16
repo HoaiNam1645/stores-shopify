@@ -9,4 +9,4 @@ export const BRAND_SLUG =
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '') || 'macor';
+    .replace(/^_+|_+$/g, '') || 'app';

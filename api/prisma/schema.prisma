@@ -620,7 +620,7 @@ model ArchiveCard {
   /// Đã xác nhận dùng để làm lại mockup (null = chưa).
   activeAt   DateTime?        @map("active_at")
   activeById String?          @map("active_by_id")
-  /// Đã xoá trong Macor: giữ lại để lần cào sau không lấy lại.
+  /// Đã xoá trong hệ thống: giữ lại để lần cào sau không lấy lại.
   deletedAt  DateTime?        @map("deleted_at")
   importedAt DateTime         @default(now()) @map("imported_at")
   updatedAt  DateTime         @updatedAt @map("updated_at")
