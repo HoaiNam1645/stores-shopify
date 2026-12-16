@@ -37,7 +37,7 @@ interface Overview {
   days: string[];
   totals: Headline | null;
   stores: StoreRow[];
-  topProducts: { title: string; storeId: string; storeName: string; sales: number; orders: number; units: number; macor: boolean; listingId: string | null }[];
+  topProducts: { title: string; storeId: string; storeName: string; sales: number; orders: number; units: number; listed: boolean; listingId: string | null }[];
   byTemplate: { name: string; sales: number }[];
   warnings: string[];
   lastSyncedAt: string | null;
@@ -51,7 +51,7 @@ export function AnalyticsOverview() {
   const [allStores, setAllStores] = useState<{ id: string; name: string }[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [onlyMacor, setOnlyMacor] = useState(false);
+  const [onlyListed, setOnlyListed] = useState(false);
   const [tick, setTick] = useState(0);
 
   const r = rangeOf(filters.period, filters.custom);
@@ -91,7 +91,7 @@ export function AnalyticsOverview() {
   const chartStores = (data?.stores ?? []).filter((s) => s.convertible && (data?.currency || data?.stores.length === 1));
   const totalSales = chartStores.reduce((n, s) => n + s.series.reduce((a, b) => a + b, 0), 0);
   const leader = [...chartStores].sort((a, b) => b.series.reduce((x, y) => x + y, 0) - a.series.reduce((x, y) => x + y, 0))[0];
-  const products = (data?.topProducts ?? []).filter((p) => !onlyMacor || p.macor).slice(0, 10);
+  const products = (data?.topProducts ?? []).filter((p) => !onlyListed || p.listed).slice(0, 10);
   const tplMax = Math.max(...(data?.byTemplate ?? []).map((x) => x.sales), 0);
   const tplTotal = (data?.byTemplate ?? []).reduce((n, x) => n + x.sales, 0);
   const last = data?.lastSyncedAt ? new Date(data.lastSyncedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" }) : null;
@@ -215,7 +215,7 @@ export function AnalyticsOverview() {
             <section className="stack" aria-labelledby="an-top" style={{ gap: 12 }}>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <h2 id="an-top">Sản phẩm bán chạy</h2>
-                <label className="check small"><input type="checkbox" checked={onlyMacor} onChange={(e) => setOnlyMacor(e.target.checked)} /> Chỉ sản phẩm đăng từ {BRAND}</label>
+                <label className="check small"><input type="checkbox" checked={onlyListed} onChange={(e) => setOnlyListed(e.target.checked)} /> Chỉ sản phẩm đăng từ {BRAND}</label>
               </div>
               <DataTable
                 label="Sản phẩm bán chạy"
@@ -229,7 +229,7 @@ export function AnalyticsOverview() {
                     render: (p) => (
                       <div className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
                         {p.listingId ? <Link href={`/publish/${p.listingId}`} title={p.title} style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</Link> : <span title={p.title} style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{p.title}</span>}
-                        {p.macor && <span className="chip chip-info" style={{ height: 20, fontSize: 11, flex: "none" }}>{BRAND}</span>}
+                        {p.listed && <span className="chip chip-info" style={{ height: 20, fontSize: 11, flex: "none" }}>{BRAND}</span>}
                       </div>
                     ),
                   },

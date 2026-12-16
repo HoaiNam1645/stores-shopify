@@ -46,7 +46,7 @@ interface StoreData {
   sources: Group[];
   landingPages: { path: string; sessions: number; conversionRate: number | null }[];
   customers: Group[];
-  macorProducts: { listingId: string; title: string; templateName: string; landingSessions: number; orders: number; units: number; sales: number; conversionRate: number | null }[];
+  listedProducts: { listingId: string; title: string; templateName: string; landingSessions: number; orders: number; units: number; sales: number; conversionRate: number | null }[];
   notes: string[];
 }
 
@@ -276,14 +276,14 @@ export function StoreAnalytics() {
         </section>
       </div>
 
-      <section className="stack" aria-labelledby="an-macor" style={{ gap: 12 }}>
+      <section className="stack" aria-labelledby="an-listed" style={{ gap: 12 }}>
         <div>
-          <h2 id="an-macor">Sản phẩm đăng từ {BRAND}</h2>
+          <h2 id="an-listed">Sản phẩm đăng từ {BRAND}</h2>
           <p className="small muted">Sessions = lượt vào thẳng trang sản phẩm (trang đích). Shopify chưa cung cấp lượt xem/thêm giỏ theo từng sản phẩm qua API; chuyển đổi = đơn / sessions trang đích, dưới 1% tô đỏ.</p>
         </div>
         <DataTable
           label={`Sản phẩm đăng từ ${BRAND}`}
-          rows={data.macorProducts}
+          rows={data.listedProducts}
           rowKey={(p) => p.listingId}
           empty={`Chưa có sản phẩm nào đăng từ ${BRAND} lên store này`}
           columns={[

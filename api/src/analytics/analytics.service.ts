@@ -113,8 +113,8 @@ export class AnalyticsService {
     return out;
   }
 
-  /** Sản phẩm đăng từ Macor: id số của sản phẩm Shopify → tên template, tiêu đề lượt đăng. */
-  private async macorProducts(storeIds: string[]) {
+  /** Sản phẩm đăng từ hệ thống: id số của sản phẩm Shopify → tên template, tiêu đề lượt đăng. */
+  private async listedProducts(storeIds: string[]) {
     const targets = await this.prisma.listingTarget.findMany({
       where: { storeId: { in: storeIds }, productId: { not: null } },
       select: { storeId: true, productId: true, productHandle: true, listingId: true, listing: { select: { title: true, templateName: true, templateCode: true } } },
@@ -183,7 +183,7 @@ export class AnalyticsService {
 
     // Sản phẩm bán chạy và doanh thu theo template (số chi tiết có 90 ngày gần nhất).
     const products = await this.breakdown(stores.map((s) => s.id), range, 'product');
-    const macor = await this.macorProducts(stores.map((s) => s.id));
+    const listed = await this.listedProducts(stores.map((s) => s.id));
     const prodAgg = new Map<string, { storeId: string; key: string; title: string; sales: number; orders: number; units: number }>();
     for (const p of products) {
       const c = conv.get(p.storeId);
@@ -199,12 +199,12 @@ export class AnalyticsService {
       .sort((x, y) => y.sales - x.sales)
       .slice(0, 50)
       .map((p) => {
-        const m = macor.get(`${p.storeId}|${p.key}`);
-        return { title: m?.listing.title ?? p.title, storeId: p.storeId, storeName: stores.find((s) => s.id === p.storeId)?.name ?? '', sales: round2(p.sales), orders: p.orders, units: p.units, macor: !!m, listingId: m?.listingId ?? null };
+        const m = listed.get(`${p.storeId}|${p.key}`);
+        return { title: m?.listing.title ?? p.title, storeId: p.storeId, storeName: stores.find((s) => s.id === p.storeId)?.name ?? '', sales: round2(p.sales), orders: p.orders, units: p.units, listed: !!m, listingId: m?.listingId ?? null };
       });
     const byTemplate = new Map<string, number>();
     for (const p of prodAgg.values()) {
-      const m = macor.get(`${p.storeId}|${p.key}`);
+      const m = listed.get(`${p.storeId}|${p.key}`);
       const name = m ? m.listing.templateName : NOT_LISTED;
       byTemplate.set(name, (byTemplate.get(name) ?? 0) + p.sales);
     }
@@ -292,10 +292,10 @@ export class AnalyticsService {
     };
 
     const [channels, products, devices, countries, sources, landing] = await Promise.all(['channel', 'product', 'device', 'country', 'source', 'landing'].map(dim));
-    const macor = await this.macorProducts([id]);
+    const listed = await this.listedProducts([id]);
     const landingAll = group(landing!, 'sessions', 100000);
     const productAll = group(products!, 'sales', 100000);
-    const macorRows = [...macor.values()].map((t) => {
+    const listedRows = [...listed.values()].map((t) => {
       const num = t.productId!.split('/').pop()!;
       const p = productAll.find((x) => x.key === num);
       const page = t.productHandle ? landingAll.find((x) => x.key === `/products/${t.productHandle}`) : undefined;
@@ -357,7 +357,7 @@ export class AnalyticsService {
       sources: group(sources!, 'sessions', 5),
       landingPages: landingAll.slice(0, 8).map((l) => ({ path: l.key, sessions: l.sessions, conversionRate: ratio(l.completed, l.sessions) })),
       customers: group(customers, 'sales', 4).map((c) => ({ ...c, label: /return/i.test(c.key) ? 'Khách quay lại' : /new|first/i.test(c.key) ? 'Khách mới' : 'Không rõ' })),
-      macorProducts: macorRows.sort((x, y) => y.sales - x.sales || y.landingSessions - x.landingSessions),
+      listedProducts: listedRows.sort((x, y) => y.sales - x.sales || y.landingSessions - x.landingSessions),
       notes,
     };
   }

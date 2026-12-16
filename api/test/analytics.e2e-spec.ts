@@ -118,13 +118,13 @@ describe('Màn tổng quan', () => {
     const from = addDays(today(), -9);
     const r = (await admin.get(`/api/analytics/overview?from=${from}&to=${today()}&storeIds=${a}`).expect(200)).body;
     expect(r.topProducts.slice(0, 2)).toEqual([
-      { title: 'Áo Gia đình', storeId: a, storeName: 'STORE-A', sales: 600, orders: 10, units: 10, macor: true, listingId: listing.id },
-      { title: 'Sản phẩm khác', storeId: a, storeName: 'STORE-A', sales: 400, orders: 10, units: 20, macor: false, listingId: null },
+      { title: 'Áo Gia đình', storeId: a, storeName: 'STORE-A', sales: 600, orders: 10, units: 10, listed: true, listingId: listing.id },
+      { title: 'Sản phẩm khác', storeId: a, storeName: 'STORE-A', sales: 400, orders: 10, units: 20, listed: false, listingId: null },
     ]);
     expect(r.byTemplate).toEqual([{ name: 'Áo thun', sales: 600 }, { name: 'Không đăng từ Macor', sales: 400 }]);
 
     const d = (await admin.get(`/api/analytics/stores/${a}?from=${from}&to=${today()}`).expect(200)).body;
-    expect(d.macorProducts).toEqual([{ listingId: listing.id, title: 'Áo Gia đình', templateName: 'Áo thun', landingSessions: 200, orders: 10, units: 10, sales: 600, conversionRate: 0.05 }]);
+    expect(d.listedProducts).toEqual([{ listingId: listing.id, title: 'Áo Gia đình', templateName: 'Áo thun', landingSessions: 200, orders: 10, units: 10, sales: 600, conversionRate: 0.05 }]);
   });
 
   it('chỉ Admin; ngày sai hoặc khoảng quá 366 ngày bị từ chối', async () => {
