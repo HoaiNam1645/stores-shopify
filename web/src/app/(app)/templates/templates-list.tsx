@@ -22,7 +22,9 @@ export function TemplatesList() {
   const [archived, setArchived] = useState(false);
   const [reload, setReload] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
-  const [toDelete, setToDelete] = useState<TemplateSummary | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  /** Các template đang hỏi xoá; null = hộp thoại đóng. */
+  const [toDelete, setToDelete] = useState<TemplateSummary[] | null>(null);
 
   useEffect(() => {
     api<{ templates: TemplateSummary[] }>(`/templates${archived ? "?archived=1" : ""}`)
@@ -36,7 +38,7 @@ export function TemplatesList() {
     return (!n || t.name.toLowerCase().includes(n) || t.code.toLowerCase().includes(n)) && (!kind || t.kind === kind);
   });
 
-  async function act(t: TemplateSummary, action: "duplicate" | "archive" | "restore" | "delete") {
+  async function act(t: TemplateSummary, action: "duplicate" | "archive" | "restore") {
     setBusy(t.id);
     setError(null);
     try {
@@ -45,15 +47,48 @@ export function TemplatesList() {
         router.push(`/templates/${template.id}`);
         return;
       }
-      if (action === "delete") await api(`/templates/${t.id}`, { method: "DELETE" });
-      else await api(`/templates/${t.id}/${action}`, { method: "POST" });
+      await api(`/templates/${t.id}/${action}`, { method: "POST" });
       setReload((n) => n + 1);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Thao tác thất bại");
     } finally {
       setBusy(null);
-      setToDelete(null);
     }
+  }
+
+  // Chỉ tính dòng đang hiện: lọc đi rồi thì không xoá nhầm template không nhìn thấy.
+  const chosen = visible.filter((t) => selected.has(t.id));
+  const allSelected = visible.length > 0 && chosen.length === visible.length;
+  const toggle = (id: string) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+
+  // Template còn sản phẩm trên store không xoá được (server cũng chặn): để lại, hoặc lưu trữ nếu chỉ có loại này.
+  const removable = (toDelete ?? []).filter((t) => t.listingCount === 0);
+  const inUse = (toDelete ?? []).filter((t) => t.listingCount > 0);
+  const archiveInstead = removable.length === 0;
+
+  async function confirmDelete() {
+    const list = archiveInstead ? inUse.filter((t) => t.status === "ACTIVE") : removable;
+    setBusy("delete");
+    setError(null);
+    const failed: string[] = [];
+    for (const t of list) {
+      try {
+        if (archiveInstead) await api(`/templates/${t.id}/archive`, { method: "POST" });
+        else await api(`/templates/${t.id}`, { method: "DELETE" });
+      } catch (err) {
+        failed.push(err instanceof ApiError ? err.message : `${t.code}: thao tác thất bại`);
+      }
+    }
+    if (failed.length) setError(failed.join(" "));
+    setSelected(new Set());
+    setToDelete(null);
+    setBusy(null);
+    setReload((n) => n + 1);
   }
 
   return (
@@ -91,6 +126,11 @@ export function TemplatesList() {
             Hiện cả template đã lưu trữ
           </label>
         )}
+        {isAdmin && chosen.length > 0 && (
+          <button type="button" className="btn btn-danger" disabled={busy !== null} onClick={() => setToDelete(chosen)}>
+            Xoá {chosen.length} template
+          </button>
+        )}
       </div>
 
       {templates === null && !error && <p className="muted">Đang tải…</p>}
@@ -117,6 +157,18 @@ export function TemplatesList() {
           rowStyle={(t) => (t.status === "ARCHIVED" ? { opacity: 0.6 } : undefined)}
           empty="Không có template khớp bộ lọc"
           columns={[
+            ...(isAdmin
+              ? [
+                  {
+                    key: "select",
+                    header: <input type="checkbox" aria-label="Chọn tất cả" checked={allSelected} onChange={() => setSelected(allSelected ? new Set() : new Set(visible.map((t) => t.id)))} />,
+                    width: 48,
+                    render: (t: TemplateSummary) => (
+                      <input type="checkbox" aria-label={`Chọn ${t.name}`} checked={selected.has(t.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(t.id)} />
+                    ),
+                  },
+                ]
+              : []),
             {
               key: "name",
               header: "Template",
@@ -135,10 +187,10 @@ export function TemplatesList() {
               ),
             },
             { key: "kind", header: "Loại", width: 110, render: (t) => t.kind || <span className="muted">—</span> },
-            { key: "options", header: "Option", width: 170, render: (t) => <span title={t.optionNames.join(" · ")}>{t.optionNames.join(" · ")}</span> },
+            { key: "options", header: "Option", width: 150, render: (t) => <span title={t.optionNames.join(" · ")}>{t.optionNames.join(" · ")}</span> },
             { key: "variants", header: "Biến thể", width: 90, render: (t) => t.variantCount },
-            { key: "price", header: "Giá", width: 130, render: (t) => priceRange(t.priceMin, t.priceMax) },
-            { key: "updated", header: "Cập nhật", width: 120, muted: true, render: (t) => timeAgo(t.updatedAt) },
+            { key: "price", header: "Giá", width: 120, render: (t) => priceRange(t.priceMin, t.priceMax) },
+            { key: "updated", header: "Cập nhật", width: 110, muted: true, render: (t) => timeAgo(t.updatedAt) },
             {
               key: "actions",
               header: "Thao tác",
@@ -156,10 +208,8 @@ export function TemplatesList() {
                             { label: "Nhân bản", onSelect: () => act(t, "duplicate"), disabled: busy !== null },
                             ...(t.status === "ACTIVE"
                               ? [{ label: "Lưu trữ", onSelect: () => act(t, "archive"), disabled: busy !== null }]
-                              : [
-                                  { label: "Khôi phục", onSelect: () => act(t, "restore"), disabled: busy !== null },
-                                  { label: "Xoá hẳn", onSelect: () => setToDelete(t), danger: true, disabled: busy !== null },
-                                ]),
+                              : [{ label: "Khôi phục", onSelect: () => act(t, "restore"), disabled: busy !== null }]),
+                            { label: "Xoá", onSelect: () => setToDelete([t]), danger: true, disabled: busy !== null },
                           ]
                         : []),
                     ]}
@@ -172,16 +222,46 @@ export function TemplatesList() {
       )}
 
       <ConfirmDialog
-        open={toDelete !== null}
-        title={`Xoá hẳn ${toDelete?.name ?? ""}?`}
-        confirmLabel="Xoá hẳn"
-        danger
+        open={toDelete !== null && (removable.length > 0 || inUse.some((t) => t.status === "ACTIVE"))}
+        title={archiveInstead ? "Template đang được dùng, lưu trữ thay vì xoá?" : removable.length === 1 ? `Xoá ${removable[0]!.name}?` : `Xoá ${removable.length} template?`}
+        confirmLabel={archiveInstead ? "Lưu trữ" : "Xoá hẳn"}
+        danger={!archiveInstead}
         pending={busy !== null}
-        onConfirm={() => toDelete && act(toDelete, "delete")}
+        onConfirm={confirmDelete}
         onCancel={() => setToDelete(null)}
       >
-        Không khôi phục được. Sản phẩm đã đăng từ template này không bị ảnh hưởng.
+        {removable.length > 1 && <NameList items={removable} />}
+        {!archiveInstead && <p>Không khôi phục được.</p>}
+        {inUse.length > 0 && (
+          <>
+            <p>{archiveInstead ? "Còn sản phẩm đăng từ template này, xoá thì không sửa lại được sản phẩm. Lưu trữ sẽ ẩn template khỏi danh sách và form đăng." : "Giữ lại vì còn sản phẩm đã đăng:"}</p>
+            <NameList items={inUse} />
+          </>
+        )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={toDelete !== null && removable.length === 0 && !inUse.some((t) => t.status === "ACTIVE")}
+        title="Chưa xoá được"
+        confirmLabel="Đã hiểu"
+        onConfirm={() => setToDelete(null)}
+        onCancel={() => setToDelete(null)}
+      >
+        <p>Template đã lưu trữ nhưng còn sản phẩm trên store. Xoá các sản phẩm đó trên Shopify trước, rồi xoá template.</p>
+        <NameList items={inUse} />
       </ConfirmDialog>
     </>
+  );
+}
+
+function NameList({ items }: { items: TemplateSummary[] }) {
+  return (
+    <ul style={{ margin: "8px 0", paddingLeft: 20, maxHeight: 220, overflowY: "auto" }}>
+      {items.map((t) => (
+        <li key={t.id}>
+          {t.name} <span className="mono">({t.code})</span>
+          {t.listingCount > 0 && `: ${t.listingCount} sản phẩm`}
+        </li>
+      ))}
+    </ul>
   );
 }

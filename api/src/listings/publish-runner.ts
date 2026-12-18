@@ -7,7 +7,9 @@ import { ShopifyAuthError, ShopifyRequestError } from '../stores/shopify.client.
 import { StoresService } from '../stores/stores.service.js';
 import { templateConfigSchema } from '../templates/template-config.js';
 import { UploadsService } from '../uploads/uploads.service.js';
-import { applyListing, buildProductSetInput, renderListingContent, type FileRef } from './listing-engine.js';
+import { addToCollection, removeFromCollection, settle } from '../collections/collection-products.js';
+import { ShopifyCollections } from '../collections/shopify-collections.js';
+import { applyListing, buildProductSetInput, renderListingContent, stockMap, stockToWrite, type FileRef } from './listing-engine.js';
 import { listingInputSchema } from './listing-input.js';
 import { type Step, type StepKey } from './listing-steps.js';
 import { ReviewPublisher } from './review-publisher.js';
@@ -37,6 +39,7 @@ export class PublishRunner implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly prisma: PrismaService,
     private readonly stores: StoresService,
     private readonly catalog: ShopifyCatalog,
+    private readonly collections: ShopifyCollections,
     private readonly uploads: UploadsService,
     private readonly audit: AuditService,
     private readonly reviews: ReviewPublisher,
@@ -156,14 +159,16 @@ export class PublishRunner implements OnApplicationBootstrap, OnModuleDestroy {
       const notes: string[] = [];
       const publicationId = await this.catalog.onlineStorePublication(domain, token);
       if (!publicationId) notes.push('store không có kênh Online Store');
-      let collectionIds: string[] = [];
-      let smartCollections: string[] = [];
+      let collections: { handle: string; id: string }[] = [];
+      let smartCollections: { handle: string; id: string; title: string }[] = [];
       if (d.collections.length) {
         const r = await this.catalog.collectionsByHandle(domain, token, d.collections);
-        collectionIds = r.found.filter((c) => !c.smart).map((c) => c.id);
-        smartCollections = r.found.filter((c) => c.smart).map((c) => c.title);
+        collections = r.found.filter((c) => !c.smart).map((c) => ({ handle: c.handle, id: c.id }));
+        smartCollections = r.found.filter((c) => c.smart).map((c) => ({ handle: c.handle, id: c.id, title: c.title }));
         if (r.missing.length) notes.push(`chưa có collection ${r.missing.join(', ')}`);
       }
+      const location = d.trackInventory ? await this.catalog.defaultLocation(domain, token) : null;
+      if (d.trackInventory && !location) throw new StepError('Không đọc được kho hàng (location) của store để ghi số lượng. Kiểm tra quyền read_locations của app.');
       let templateSuffix: string | null = d.themeTemplate || null;
       if (templateSuffix && (await this.catalog.themeTemplateExists(domain, token, templateSuffix)) === false) {
         notes.push(`theme không có template product.${templateSuffix}, dùng template mặc định`);
@@ -191,7 +196,7 @@ export class PublishRunner implements OnApplicationBootstrap, OnModuleDestroy {
         }
       }
       await save({ productId, productHandle: handle });
-      return { result: { domain, token, publicationId, collectionIds, smartCollections, templateSuffix, handle, productId }, note: notes.length ? `Lưu ý: ${notes.join('; ')}` : null };
+      return { result: { domain, token, publicationId, collections, location, smartCollections, templateSuffix, handle, productId }, note: notes.length ? `Lưu ý: ${notes.join('; ')}` : null };
     });
 
     // 2. Ảnh: chỉ tải ảnh chưa có trên store này.
@@ -221,14 +226,22 @@ export class PublishRunner implements OnApplicationBootstrap, OnModuleDestroy {
 
     // 3. productSet
     const content = renderListingContent(applied.config, applied.analysis, { title: listing.title, templateName: listing.templateName, templateCode: listing.templateCode, storeName, descriptionHtml: input.descriptionHtml });
+    // Sản phẩm chưa có trên store thì số đã ghi trước đó (nếu có) không còn giá trị.
+    const written = prep.productId ? ((target.stock as Record<string, number> | null) ?? {}) : {};
+    const stockKeys = stockToWrite(applied.active, written);
     const productSetInput = () => {
-      const i = buildProductSetInput({ config: applied.config, active: applied.active, content, title: listing.title, handle: prep.handle, status: listing.status, images: input.images, files });
+      const i = buildProductSetInput({ config: applied.config, active: applied.active, content, title: listing.title, handle: prep.handle, status: listing.status, images: input.images, files, stock: prep.location ? { locationId: prep.location.id, keys: stockKeys } : null });
       return { ...i, templateSuffix: prep.templateSuffix };
     };
     const productId = await step('product', async () => {
       try {
         const id = await this.catalog.productSet(prep.domain, prep.token, productSetInput(), listing.id);
-        return { result: id };
+        const note = !d.trackInventory
+          ? null
+          : stockKeys.size
+            ? `Ghi kho cho ${stockKeys.size} biến thể tại ${prep.location!.name}${stockKeys.size < applied.active.length ? '; các biến thể khác giữ số đang có trên store' : ''}`
+            : 'Số lượng kho giữ nguyên như trên store';
+        return { result: id, note };
       } catch (err) {
         // Ảnh cũ bị người bán xoá trên Shopify: tải lại toàn bộ ảnh rồi thử một lần nữa.
         if (err instanceof ShopifyUserError && /file|media/i.test(err.message) && Object.keys(media).length) {
@@ -238,7 +251,7 @@ export class PublishRunner implements OnApplicationBootstrap, OnModuleDestroy {
         throw err;
       }
     });
-    await save({ productId });
+    await save({ productId, stock: stockMap(applied.active) });
 
     // 4. Chờ Shopify xử lý ảnh, ghi lại id ảnh để lần sau dùng lại.
     await step('media', async () => {
@@ -281,14 +294,51 @@ export class PublishRunner implements OnApplicationBootstrap, OnModuleDestroy {
         : { result: null, state: 'skipped' as const, note: 'Đã tắt hoặc chưa tìm được nguồn review phù hợp' };
     });
 
-    // 7. Collection (chỉ thêm vào, không gỡ khỏi collection người bán tự thêm).
+    // 7. Collection: gắn những cái đã chọn; chỉ gỡ cái do hệ thống gắn trước đây mà nay bỏ chọn,
+    //    không đụng collection người bán tự thêm trên Shopify.
     await step('collections', async () => {
-      const smart = prep.smartCollections.length ? `collection tự động ${prep.smartCollections.join(', ')}: Shopify tự xếp theo điều kiện` : null;
-      if (!prep.collectionIds.length) {
-        return { result: null, state: 'skipped' as const, note: smart ?? (d.collections.length ? 'Store chưa có collection nào trong template' : 'Template không gắn collection') };
+      const before = (target.collections as Record<string, string> | null) ?? {};
+      const wanted = new Set(d.collections);
+      const ids = prep.collections.map((c) => c.id);
+      const found = new Set([...ids, ...prep.smartCollections.map((c) => c.id)]);
+      // Handle vẫn chọn nhưng lần này không tìm thấy (đổi handle trên store): giữ liên kết cũ.
+      const joined = Object.fromEntries([...Object.entries(before).filter(([handle]) => wanted.has(handle)), ...prep.collections.map((c) => [c.handle, c.id])]) as Record<string, string>;
+
+      const leave = Object.entries(before).filter(([handle, id]) => !wanted.has(handle) && !found.has(id));
+      for (const [, id] of leave) {
+        const c = await this.collections.detail(prep.domain, prep.token, id);
+        // Collection tự động: chỉ bỏ phần chọn tay; sản phẩm khớp điều kiện vẫn ở lại như Shopify tự xếp.
+        if (c?.kind === 'SMART') await removeFromCollection(this.collections, prep.domain, prep.token, id, c.sources, [productId], false);
+        else await this.catalog.leaveCollections(prep.domain, prep.token, productId, [id]);
       }
-      await this.catalog.joinCollections(prep.domain, prep.token, productId, prep.collectionIds);
-      return { result: null, note: [`${prep.collectionIds.length} collection`, smart].filter(Boolean).join('; ') };
+      if (ids.length) await this.catalog.joinCollections(prep.domain, prep.token, productId, ids);
+
+      // Collection tự động: khớp điều kiện thì Shopify tự xếp; không khớp thì thêm tay, vì người đăng đã chọn.
+      const auto: string[] = [];
+      const pinned: string[] = [];
+      for (const c of prep.smartCollections) {
+        if ((await settle(this.collections, prep.domain, prep.token, c.id, [productId], 'in')).size) {
+          auto.push(c.title);
+          continue;
+        }
+        const detail = await this.collections.detail(prep.domain, prep.token, c.id);
+        if (!detail) continue;
+        await addToCollection(this.collections, prep.domain, prep.token, c.id, detail.sources, [productId]);
+        joined[c.handle] = c.id;
+        pinned.push(c.title);
+        // Ghi ngay: bước sau lỗi thì lần chạy lại vẫn biết collection nào do hệ thống gắn.
+        await save({ collections: joined });
+      }
+      await save({ collections: joined });
+
+      const notes = [
+        ids.length ? `${ids.length} collection` : null,
+        leave.length ? `đã gỡ khỏi ${leave.map(([handle]) => handle).join(', ')}` : null,
+        auto.length ? `có trong collection tự động ${auto.join(', ')}` : null,
+        pinned.length ? `không khớp điều kiện của ${pinned.join(', ')} nên đã thêm tay` : null,
+      ].filter(Boolean);
+      if (!notes.length) return { result: null, state: 'skipped' as const, note: d.collections.length ? 'Store chưa có collection nào đã chọn' : 'Không gắn collection' };
+      return { result: null, note: notes.join('; ') };
     });
 
     // 8. Online Store

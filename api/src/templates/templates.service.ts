@@ -42,7 +42,24 @@ export interface TemplateSummary {
   priceMax: number | null;
   personalizationFields: number;
   errorCount: number;
+  /** Sản phẩm đã đăng còn trên store (hoặc đang chờ đăng); > 0 thì không xoá được template. */
+  listingCount: number;
 }
+
+/**
+ * Lượt đăng còn cần template: đang chờ đăng, hoặc đã có sản phẩm trên store chưa bị xoá.
+ * Mất template thì không sửa lại được sản phẩm đó. Đăng lỗi chưa tạo sản phẩm, hoặc đã xoá trên store, thì không tính.
+ */
+const LIVE_LISTING: Prisma.ListingWhereInput = {
+  targets: {
+    some: {
+      OR: [
+        { status: { in: ['QUEUED', 'RUNNING'] } },
+        { productId: { not: null }, OR: [{ shopStatus: null }, { shopStatus: { not: 'DELETED' } }] },
+      ],
+    },
+  },
+};
 
 @Injectable()
 export class TemplatesService {
@@ -68,6 +85,8 @@ export class TemplatesService {
     const where: Prisma.TemplateWhereInput =
       user.role === 'ADMIN' && includeArchived ? {} : { status: 'ACTIVE' };
     const rows = await this.prisma.template.findMany({ where, orderBy: [{ status: 'asc' }, { updatedAt: 'desc' }] });
+    const used = await this.prisma.listing.groupBy({ by: ['templateId'], where: { templateId: { in: rows.map((t) => t.id) }, ...LIVE_LISTING }, _count: { _all: true } });
+    const listingCounts = new Map(used.map((u) => [u.templateId, u._count._all]));
     return rows.map((t) => {
       const config = this.config(t);
       const a = analyze(config, { templateCode: t.code, productCode: SAMPLE_PRODUCT_CODE });
@@ -86,6 +105,7 @@ export class TemplatesService {
         priceMax: a.priceMax,
         personalizationFields: config.personalization.enabled ? config.personalization.fields.length : 0,
         errorCount: a.errors.length,
+        listingCount: listingCounts.get(t.id) ?? 0,
       };
     });
   }
@@ -186,10 +206,17 @@ export class TemplatesService {
     return t;
   }
 
-  /** Chỉ xoá hẳn template đã lưu trữ. */
+  /** Xoá hẳn template không còn dùng (đang dùng hay đã lưu trữ đều được). Còn sản phẩm trên store thì chỉ lưu trữ được. */
   async remove(id: string, actor: AuthUser): Promise<void> {
     const t = await this.get(id, actor);
-    if (t.status !== 'ARCHIVED') throw new BadRequestException('Lưu trữ template trước khi xoá hẳn');
+    const listings = await this.prisma.listing.count({ where: { templateId: id, ...LIVE_LISTING } });
+    if (listings) {
+      throw new ConflictException(`Không xoá được ${t.code}: còn ${listings} sản phẩm đăng từ template này, xoá thì không sửa lại được. Hãy lưu trữ thay vì xoá.`);
+    }
+    const preparing = await this.prisma.listingBatchItem.count({
+      where: { status: { in: ['PENDING', 'PREPARING'] }, OR: [{ templateId: id }, { templateId: null, batch: { templateId: id } }] },
+    });
+    if (preparing) throw new ConflictException(`Không xoá được ${t.code}: lô đăng hàng loạt đang chạy còn ${preparing} sản phẩm dùng template này.`);
     await this.prisma.template.delete({ where: { id } });
     await this.audit.record({ actorId: actor.id, action: 'template.deleted', targetType: 'template', targetId: id, meta: { code: t.code } });
   }

@@ -80,6 +80,9 @@ const surchargeSchema = z.object({
   weightGrams: z.number().int().min(-1_000_000).max(1_000_000).default(0),
 });
 
+export const MAX_STOCK = 1_000_000;
+export const stockQuantity = z.number().int('Số lượng kho phải là số nguyên').min(0, 'Số lượng kho không được âm').max(MAX_STOCK, 'Số lượng kho quá lớn (tối đa 1.000.000)');
+
 const overrideSchema = z.object({
   /** Khoá biến thể: các giá trị option nối bằng " / " theo thứ tự option. */
   key: z.string().min(1).max(800),
@@ -88,6 +91,8 @@ const overrideSchema = z.object({
   compareAtPrice: money.nullable().default(null),
   weightGrams: grams.nullable().default(null),
   sku: text(255).nullable().default(null),
+  /** Số lượng kho riêng; null = theo defaults.stockQuantity. Chỉ dùng khi bật theo dõi kho. */
+  quantity: stockQuantity.nullable().default(null),
 });
 
 const fieldTypes = ['text', 'textarea', 'number', 'date', 'select', 'radio', 'checkbox', 'image'] as const;
@@ -144,6 +149,10 @@ export const templateConfigSchema = z.object({
       category: z.object({ id: z.string().max(200), name: z.string().max(500) }).nullable().default(null),
       status: z.enum(['DRAFT', 'ACTIVE']).default('DRAFT'),
       trackInventory: z.boolean().default(false),
+      /** Số lượng ghi cho mỗi biến thể khi đăng (khi bật theo dõi kho). */
+      stockQuantity: stockQuantity.default(0),
+      /** Vẫn bán khi hết hàng (chỉ có nghĩa khi bật theo dõi kho). */
+      oversell: z.boolean().default(false),
       requiresShipping: z.boolean().default(true),
       taxable: z.boolean().default(true),
     })
@@ -156,6 +165,8 @@ export const templateConfigSchema = z.object({
       category: null,
       status: 'DRAFT',
       trackInventory: false,
+      stockQuantity: 0,
+      oversell: false,
       requiresShipping: true,
       taxable: true,
     }),

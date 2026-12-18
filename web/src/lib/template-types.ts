@@ -38,6 +38,7 @@ export interface VariantOverride {
   compareAtPrice: number | null;
   weightGrams: number | null;
   sku: string | null;
+  quantity: number | null;
 }
 export type FieldType = "text" | "textarea" | "number" | "date" | "select" | "radio" | "checkbox" | "image";
 export interface PersonalizationField {
@@ -73,6 +74,10 @@ export interface TemplateConfig {
     category: { id: string; name: string } | null;
     status: "DRAFT" | "ACTIVE";
     trackInventory: boolean;
+    /** Số lượng mỗi biến thể khi đăng (khi theo dõi kho). */
+    stockQuantity: number;
+    /** Vẫn bán khi hết hàng. */
+    oversell: boolean;
     requiresShipping: boolean;
     taxable: boolean;
   };
@@ -108,6 +113,8 @@ export interface TemplateSummary {
   variantCount: number;
   priceMin: number | null;
   priceMax: number | null;
+  /** Sản phẩm đã đăng còn trên store; > 0 thì chỉ lưu trữ được, không xoá được. */
+  listingCount: number;
   personalizationFields: number;
   errorCount: number;
 }
@@ -131,7 +138,9 @@ export interface ComputedVariant {
   weightGrams: number;
   sku: string;
   disabled: boolean;
-  overridden: { price: boolean; compareAtPrice: boolean; weightGrams: boolean; sku: boolean; disabled: boolean };
+  /** null = không theo dõi kho. */
+  quantity: number | null;
+  overridden: { price: boolean; compareAtPrice: boolean; weightGrams: boolean; sku: boolean; disabled: boolean; quantity: boolean };
 }
 
 export interface Issue {

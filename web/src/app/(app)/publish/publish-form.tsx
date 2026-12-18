@@ -9,6 +9,8 @@ import { NO_RULE, type IdeaMatch, type IdeaPrepare, type PriceRule, type PriceSo
 import { priceRange, type Check, type ListingInput, type ListingView, type Preview, type PublishStatus, type VariantChoice } from "@/lib/listing-types";
 import type { Store } from "@/lib/types";
 import { IdeaSource, MatchReport } from "./idea-source";
+import { CollectionPicker } from "@/components/collection-picker";
+import { InventoryControl } from "./inventory-control";
 import { ImagesSection, type ImageItem } from "./images-section";
 import { OptionsPrices } from "./options-prices";
 import { StorefrontCard, StorefrontDialog } from "./storefront-preview";
@@ -45,6 +47,14 @@ function CheckIcon({ level }: { level: Check["level"] }) {
   return <span className={`check-icon ${level}`} role="img" aria-label={map[level][1]}>{map[level][0]}</span>;
 }
 
+/** Khớp lại TikTok chỉ thay giá và biến thể tắt; số lượng kho người đăng đã nhập được giữ. */
+function withQuantities(next: Omit<VariantChoice, "quantity">[], prev: VariantChoice[]): VariantChoice[] {
+  const qty = new Map(prev.filter((v) => (v.quantity ?? null) !== null).map((v) => [v.key, v.quantity]));
+  const merged = next.map((v) => ({ ...v, quantity: qty.get(v.key) ?? null }));
+  const have = new Set(next.map((v) => v.key));
+  return [...merged, ...[...qty].filter(([key]) => !have.has(key)).map(([key, quantity]) => ({ key, price: null, compareAtPrice: null, disabled: false, quantity }))];
+}
+
 /** So hai quy tắc giá theo giá trị (không phụ thuộc thứ tự trường JSON server trả về). */
 const ruleSig = (r: PriceRule | null | undefined) =>
   r ? [r.mode, r.value, r.round99, r.compare?.mode ?? "multiply", r.compare?.factor ?? 1.3].join("|") : "";
@@ -68,8 +78,11 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
           descriptionHtml: listing.input.descriptionHtml ?? null,
           source: listing.source,
           reviews: listing.input.reviews ?? null,
+          inventory: listing.input.inventory ?? null,
+          collections: listing.input.collections ?? null,
+          restock: false,
         }
-      : { templateId: initialTemplateId ?? "", title: "", status: "ACTIVE", storeIds: [], excluded: {}, variants: [], descriptionHtml: null, source: null, reviews: null },
+      : { templateId: initialTemplateId ?? "", title: "", status: "ACTIVE", storeIds: [], excluded: {}, variants: [], descriptionHtml: null, source: null, reviews: null, inventory: null, collections: null, restock: false },
   );
   const [images, setImages] = useState<ImageItem[]>(() => (listing?.images ?? []).filter((i) => i.upload).map((i) => ({ uploadId: i.uploadId, alt: i.alt, optionKey: i.optionKey, optionValue: i.optionValue, upload: i.upload! })));
   const [statusTouched, setStatusTouched] = useState(editing);
@@ -156,7 +169,7 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
       .then((m) => {
         if (!alive) return;
         setMatch(m);
-        setInput((prev) => (prev.templateId === m.templateId ? { ...prev, excluded: m.excluded, variants: m.variants } : prev));
+        setInput((prev) => (prev.templateId === m.templateId ? { ...prev, excluded: m.excluded, variants: withQuantities(m.variants, prev.variants) } : prev));
         setImages((prev) =>
           prev.map((i) => {
             const tv = tiktokValueOf.current[i.uploadId];
@@ -209,16 +222,16 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
 
   // Kiểm tra trên Shopify (collection, theme template, handle): chậm hơn, chỉ khi đổi store/handle.
   const handle = preview?.content.handle ?? "";
-  const remoteKey = `${input.templateId}|${input.storeIds.join(",")}|${handle}`;
+  const remoteKey = `${input.templateId}|${input.storeIds.join(",")}|${handle}|${input.collections?.join(",") ?? "-"}`;
   useEffect(() => {
     if (!input.templateId || input.storeIds.length === 0) return;
     const timer = setTimeout(() => {
-      api<{ checks: Check[] }>("/listings/store-checks", { body: { templateId: input.templateId, listingId: listing?.id ?? null, storeIds: input.storeIds, handle } })
+      api<{ checks: Check[] }>("/listings/store-checks", { body: { templateId: input.templateId, listingId: listing?.id ?? null, storeIds: input.storeIds, handle, collections: input.collections } })
         .then((r) => setRemote({ key: remoteKey, checks: r.checks }))
         .catch(() => setRemote({ key: remoteKey, checks: [] }));
     }, 900);
     return () => clearTimeout(timer);
-  }, [remoteKey, input.templateId, input.storeIds, handle, listing?.id]);
+  }, [remoteKey, input.templateId, input.storeIds, input.collections, handle, listing?.id]);
 
   // Cảnh báo khi rời trang mà chưa đăng.
   useEffect(() => {
@@ -247,14 +260,15 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
   }
 
   function variantPatch(list: VariantChoice[], key: string, p: Partial<Omit<VariantChoice, "key">>): VariantChoice[] {
-    const cur = list.find((c) => c.key === key) ?? { key, price: null, compareAtPrice: null, disabled: false };
+    const cur = list.find((c) => c.key === key) ?? { key, price: null, compareAtPrice: null, disabled: false, quantity: null };
     const next = { ...cur, ...p };
     const rest = list.filter((c) => c.key !== key);
-    return next.price === null && next.compareAtPrice === null && !next.disabled ? rest : [...rest, next];
+    return next.price === null && next.compareAtPrice === null && next.quantity === null && !next.disabled ? rest : [...rest, next];
   }
 
   const connectedIds = new Set((stores ?? []).filter((s) => s.status === "CONNECTED").map((s) => s.id));
   const selectedStores = (stores ?? []).filter((s) => input.storeIds.includes(s.id));
+  const pickerStores = (selectedStores.length ? selectedStores : (stores ?? [])).filter((s) => s.status === "CONNECTED");
   const remoteChecks = remote?.key === remoteKey ? remote.checks : [];
   const checks = [...(preview?.checks ?? []), ...remoteChecks];
   const errors = checks.filter((c) => c.level === "error");
@@ -276,7 +290,7 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
     setTplConfirmed(true);
     setPreview(null);
     setStatusTouched(false);
-    patch({ templateId: id, excluded: {}, variants: [] });
+    patch({ templateId: id, excluded: {}, variants: [], inventory: null, collections: null });
     setImages((prev) => prev.map((i) => ({ ...i, optionKey: null, optionValue: null })));
   }
   // Mô tả riêng có sẵn để chọn: từ TikTok (đăng từ Ideas) hoặc đã lưu ở lượt đăng.
@@ -434,7 +448,7 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
           </section>
 
           <section className="card" id="sec-options" aria-labelledby="h-options">
-            <h2 id="h-options"><span className="step-no">3.</span> Option và giá</h2>
+            <h2 id="h-options"><span className="step-no">3.</span> Option, giá và kho</h2>
             {idea && prep && (
               <PriceSourceControl
                 source={priceSource}
@@ -447,6 +461,17 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
               />
             )}
             {idea && prep && <MatchReport match={!matchStale ? match : null} error={matchError} />}
+            {preview && (
+              <InventoryControl
+                value={input.inventory}
+                template={preview.inventory.template}
+                editing={editing}
+                restock={input.restock}
+                disabled={disabled}
+                onChange={(inventory) => patch({ inventory })}
+                onRestock={(restock) => patch({ restock })}
+              />
+            )}
             {preview ? (
               <OptionsPrices
                 preview={preview}
@@ -456,7 +481,7 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
                 onToggleValue={toggleValue}
                 onVariant={(key, p) => patch({ variants: variantPatch(input.variants, key, p) })}
                 onBulk={(keys, p) => patch({ variants: keys.reduce((list, key) => variantPatch(list, key, p), input.variants) })}
-                onReset={() => patch({ variants: input.variants.filter((v) => v.disabled).map((v) => ({ ...v, price: null, compareAtPrice: null })) })}
+                onReset={() => patch({ variants: input.variants.filter((v) => v.disabled).map((v) => ({ ...v, price: null, compareAtPrice: null, quantity: null })) })}
               />
             ) : (
               <p className="muted">{previewError ?? "Đang tính biến thể…"}</p>
@@ -509,6 +534,25 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
                 </div>
               </fieldset>
             </div>
+            <div className="field">
+              <div className="row" style={{ justifyContent: "space-between" }}>
+                <label htmlFor="p-col">Collection</label>
+                {input.collections !== null && (
+                  <button type="button" className="btn btn-sm" disabled={disabled} onClick={() => patch({ collections: null })}>Theo template</button>
+                )}
+              </div>
+              <CollectionPicker
+                id="p-col"
+                value={input.collections ?? preview?.collections.template ?? []}
+                onChange={(collections) => patch({ collections })}
+                stores={pickerStores}
+                disabled={disabled || !preview}
+              />
+              <span className="hint">
+                {input.collections === null ? "Đang theo template." : "Đã chọn riêng cho sản phẩm này."}
+                {editing && " Bỏ chọn thì gỡ sản phẩm khỏi collection đã gắn từ đây; collection bạn tự thêm trên Shopify được giữ nguyên."}
+              </span>
+            </div>
           </section>
         </div>
 
@@ -520,6 +564,7 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
               <div><dt>Biến thể</dt><dd><strong>{preview?.summary.variantCount ?? "—"}</strong></dd></div>
               <div><dt>Giá{currency ? ` (${currency})` : ""}</dt><dd>{preview ? priceRange(preview.summary.priceMin, preview.summary.priceMax) : "—"}</dd></div>
               <div style={{ gridColumn: "1 / -1" }}><dt>Option</dt><dd className="small">{preview?.summary.options.map((o) => `${o.name}: ${o.values.length}`).join(" · ") || "—"}</dd></div>
+              {preview?.inventory.track && <div style={{ gridColumn: "1 / -1" }}><dt>Kho</dt><dd className="small">{preview.inventory.total.toLocaleString("vi-VN")} sản phẩm{preview.inventory.oversell ? ", vẫn bán khi hết" : ""}</dd></div>}
               <div style={{ gridColumn: "1 / -1" }}><dt>Store</dt><dd className="small">{selectedStores.map((s) => s.name).join(", ") || "Chưa chọn"}</dd></div>
             </dl>
             {preview && (

@@ -15,7 +15,15 @@ export const REQUIRED_SCOPES = [
 /** Sai Client ID/Secret, app chưa cài hoặc đã gỡ, token bị từ chối. */
 export class ShopifyAuthError extends Error {}
 /** Không tới được store, store không tồn tại, hoặc Shopify trả lỗi khác. */
-export class ShopifyRequestError extends Error {}
+export class ShopifyRequestError extends Error {
+  constructor(
+    message: string,
+    /** Không rõ Shopify đã thực hiện lệnh hay chưa (mất kết nối, lỗi 5xx). */
+    public readonly uncertain = false,
+  ) {
+    super(message);
+  }
+}
 
 export interface TokenResult {
   accessToken: string;
@@ -124,10 +132,11 @@ export class ShopifyClient {
    * Gọi Admin GraphQL. Tự chờ và gọi lại khi:
    * - Shopify báo THROTTLED (hết điểm chi phí): chờ đủ điểm theo restoreRate;
    * - HTTP 429 / 5xx hoặc mất kết nối: chờ tăng dần 1s, 2s, 4s…
-   * Gọi lại mutation là an toàn vì mọi mutation trong hệ thống đều idempotent
-   * (productSet theo customId, metafieldsSet, publishablePublish, collectionsToJoin, stagedUploadsCreate).
+   * Gọi lại là an toàn với mutation idempotent (productSet theo customId, metafieldsSet, publishablePublish,
+   * collectionsToJoin, stagedUploadsCreate). Mutation tạo mới (collectionCreate…) phải truyền once: mất kết nối hoặc
+   * lỗi 5xx thì không gửi lại, vì Shopify có thể đã tạo xong; chỉ gửi lại khi bị giới hạn tốc độ (chắc chắn chưa chạy).
    */
-  async graphql<T>(domain: string, token: string, query: string, variables?: Record<string, unknown>): Promise<GraphqlResult<T>> {
+  async graphql<T>(domain: string, token: string, query: string, variables?: Record<string, unknown>, opts: { once?: boolean } = {}): Promise<GraphqlResult<T>> {
     const maxAttempts = 6;
     for (let attempt = 1; ; attempt++) {
       let res: Response;
@@ -139,19 +148,19 @@ export class ShopifyClient {
           signal: AbortSignal.timeout(30000),
         });
       } catch {
-        if (attempt < 3) {
+        if (attempt < 3 && !opts.once) {
           await sleep(backoff(attempt));
           continue;
         }
-        throw new ShopifyRequestError(`Không kết nối được tới ${domain}`);
+        throw new ShopifyRequestError(`Không kết nối được tới ${domain}`, true);
       }
       if (res.status === 401 || res.status === 403) throw new ShopifyAuthError('Shopify từ chối access token');
-      if ((res.status === 429 || res.status >= 500) && attempt < maxAttempts) {
+      if ((res.status === 429 || (res.status >= 500 && !opts.once)) && attempt < maxAttempts) {
         const retryAfter = Number(res.headers.get('Retry-After'));
         await sleep(retryAfter > 0 ? retryAfter * 1000 : backoff(attempt));
         continue;
       }
-      if (!res.ok) throw new ShopifyRequestError(`Shopify trả lỗi ${res.status}`);
+      if (!res.ok) throw new ShopifyRequestError(`Shopify trả lỗi ${res.status}`, res.status >= 500);
       const body = (await res.json()) as {
         data?: T;
         errors?: GraphqlError[];

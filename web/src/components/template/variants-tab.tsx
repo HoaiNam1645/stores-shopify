@@ -47,9 +47,10 @@ export function VariantsTab({ config, preview, onChange, readOnly, templateCode 
       compareAtPrice: null,
       weightGrams: null,
       sku: null,
+      quantity: null,
     };
     const next = { ...existing, ...patch };
-    const empty = !next.disabled && next.price === null && next.compareAtPrice === null && next.weightGrams === null && next.sku === null;
+    const empty = !next.disabled && next.price === null && next.compareAtPrice === null && next.weightGrams === null && next.sku === null && next.quantity === null;
     const others = config.overrides.filter((o) => o.key !== key);
     onChange({ ...config, overrides: empty ? others : [...others, next] });
   }
@@ -67,6 +68,7 @@ export function VariantsTab({ config, preview, onChange, readOnly, templateCode 
     });
   }
 
+  const track = config.defaults.trackInventory;
   const overrideCount = config.overrides.length;
 
   return (
@@ -134,7 +136,7 @@ export function VariantsTab({ config, preview, onChange, readOnly, templateCode 
         {!preview && <p className="muted">Đang tính biến thể…</p>}
         {preview && (
           <div style={{ overflowX: "auto", border: "1px solid var(--border)", borderRadius: 8 }}>
-            <table className="table compact" style={{ fontSize: 13, minWidth: 880, tableLayout: "fixed" }}>
+            <table className="table compact" style={{ fontSize: 13, minWidth: track ? 960 : 880, tableLayout: "fixed" }}>
               <colgroup>
                 <col style={{ width: 40 }} />
                 <col style={{ width: "24%" }} />
@@ -143,6 +145,7 @@ export function VariantsTab({ config, preview, onChange, readOnly, templateCode 
                 <col style={{ width: "11%" }} />
                 <col style={{ width: "11%" }} />
                 <col style={{ width: "10%" }} />
+                {track && <col style={{ width: "9%" }} />}
                 <col style={{ width: 80 }} />
               </colgroup>
               <thead style={{ background: "var(--bg)" }}>
@@ -154,6 +157,7 @@ export function VariantsTab({ config, preview, onChange, readOnly, templateCode 
                   <th>Giá</th>
                   <th>Giá gạch</th>
                   <th>Cân nặng (g)</th>
+                  {track && <th>Kho</th>}
                   <th><span className="sr-only">Thao tác</span></th>
                 </tr>
               </thead>
@@ -162,7 +166,7 @@ export function VariantsTab({ config, preview, onChange, readOnly, templateCode 
                   <VariantRow key={v.key} v={v} config={config} readOnly={readOnly} onOverride={(p) => setOverride(v.key, p)} />
                 ))}
                 {rows.length === 0 && (
-                  <tr><td colSpan={8} className="muted" style={{ textAlign: "center", padding: 24 }}>Không có biến thể khớp</td></tr>
+                  <tr><td colSpan={track ? 9 : 8} className="muted" style={{ textAlign: "center", padding: 24 }}>Không có biến thể khớp</td></tr>
                 )}
               </tbody>
             </table>
@@ -225,9 +229,14 @@ function VariantRow({
       <td>
         <NumberInput label={`Cân nặng ${v.key}`} value={o?.weightGrams ?? null} nullable step={1} placeholder={String(v.weightGrams)} onChange={(p) => onOverride({ weightGrams: p })} className="input input-sm num-in" />
       </td>
+      {config.defaults.trackInventory && (
+        <td>
+          <NumberInput label={`Kho ${v.key}`} value={o?.quantity ?? null} nullable step={1} min={0} placeholder={String(config.defaults.stockQuantity)} onChange={(n) => onOverride({ quantity: n === null ? null : Math.max(0, n) })} className="input input-sm num-in" />
+        </td>
+      )}
       <td className="actions">
         {changed && !readOnly && (
-          <button type="button" className="btn btn-sm" onClick={() => onOverride({ disabled: false, price: null, compareAtPrice: null, weightGrams: null, sku: null })}>
+          <button type="button" className="btn btn-sm" onClick={() => onOverride({ disabled: false, price: null, compareAtPrice: null, weightGrams: null, sku: null, quantity: null })}>
             Đặt lại
           </button>
         )}

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import type { TemplateConfig } from "@/lib/template-types";
-import { ChipsInput } from "./inputs";
+import { CollectionPicker } from "@/components/collection-picker";
+import { ChipsInput, NumberInput } from "./inputs";
 
 interface Props {
   config: TemplateConfig;
@@ -50,16 +51,9 @@ export function DefaultsTab({ config, onChange, readOnly }: Props) {
       </div>
 
       <div className="field">
-        <label htmlFor="d-col">Collection (handle)</label>
-        <ChipsInput
-          id="d-col"
-          mono
-          values={d.collections}
-          onChange={(collections) => set({ collections })}
-          placeholder="t-shirts, personalized-gifts"
-          normalize={(s) => s.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "")}
-        />
-        <span className="hint">Lưu theo handle vì ID collection khác nhau giữa các store. Khi đăng sẽ tìm collection cùng handle trên từng store.</span>
+        <label htmlFor="d-col">Collection</label>
+        <CollectionPicker id="d-col" value={d.collections} onChange={(collections) => set({ collections })} disabled={readOnly} />
+        <span className="hint">Khi đăng sẽ tìm collection cùng handle trên từng store. Người đăng đổi được cho từng sản phẩm.</span>
       </div>
 
       </section>
@@ -89,7 +83,20 @@ export function DefaultsTab({ config, onChange, readOnly }: Props) {
           <input type="checkbox" checked={d.trackInventory} onChange={(e) => set({ trackInventory: e.target.checked })} />
           Theo dõi tồn kho
         </label>
-        <span className="xs muted" style={{ marginTop: -6, marginLeft: 24 }}>Hàng in theo đơn nên để tắt, nếu không biến thể sẽ hiện “hết hàng”.</span>
+        <span className="xs muted" style={{ marginTop: -6, marginLeft: 24 }}>Hàng in theo đơn có thể để tắt: khách luôn mua được. Bật thì số lượng dưới đây được ghi lên Shopify khi đăng.</span>
+        {d.trackInventory && (
+          <div className="stack" style={{ gap: 10, marginLeft: 24 }}>
+            <div className="row" style={{ gap: 12 }}>
+              <label htmlFor="d-stock" className="small">Số lượng mỗi biến thể</label>
+              <NumberInput id="d-stock" value={d.stockQuantity} step={1} min={0} onChange={(n) => set({ stockQuantity: Math.max(0, n ?? 0) })} />
+              <span className="xs muted">Số khác cho từng biến thể: nhập ở mục Biến thể và SKU.</span>
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={d.oversell} onChange={(e) => set({ oversell: e.target.checked })} />
+              Vẫn bán khi hết hàng
+            </label>
+          </div>
+        )}
         <label className="check">
           <input type="checkbox" checked={d.requiresShipping} onChange={(e) => set({ requiresShipping: e.target.checked })} />
           Cần giao hàng (hàng vật lý)

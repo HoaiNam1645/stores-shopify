@@ -19,9 +19,34 @@ export interface AppliedListing {
   problems: string[];
 }
 
+type OwnVariant = Omit<ListingInput['variants'][number], 'quantity'> & { quantity?: number | null };
+export type ListingChoices = Pick<ListingInput, 'excluded'> & Partial<Pick<ListingInput, 'inventory' | 'collections'>> & { variants: OwnVariant[] };
+
+/** Kho và collection chọn riêng cho sản phẩm thay phần mặc định của template. */
+function withListingDefaults(template: TemplateConfig, input: ListingChoices): TemplateConfig {
+  const { inventory, collections } = input;
+  if (!inventory && !collections) return template;
+  const defaults = { ...template.defaults };
+  if (collections) defaults.collections = [...new Set(collections)];
+  let overrides = template.overrides;
+  if (inventory) {
+    defaults.trackInventory = inventory.track;
+    defaults.oversell = inventory.oversell;
+    if (inventory.quantity !== null) {
+      // Đặt một số chung cho sản phẩm thì áp cho mọi biến thể, kể cả ô template đã đặt riêng.
+      defaults.stockQuantity = inventory.quantity;
+      overrides = overrides.map((o) => ({ ...o, quantity: null }));
+    }
+  }
+  return { ...template, defaults, overrides };
+}
+
+const blankOverride = (key: string): TemplateConfig['overrides'][number] => ({ key, disabled: false, price: null, compareAtPrice: null, weightGrams: null, sku: null, quantity: null });
+
 /** Lớp 4 (sau 3 lớp của template): bỏ giá trị option, tắt hoặc sửa giá riêng từng biến thể. */
-export function applyListing(template: TemplateConfig, input: Pick<ListingInput, 'excluded' | 'variants'>, ctx: { templateCode: string; productCode: string }): AppliedListing {
+export function applyListing(source: TemplateConfig, input: ListingChoices, ctx: { templateCode: string; productCode: string }): AppliedListing {
   const problems: string[] = [];
+  const template = withListingDefaults(source, input);
   const base = analyze(template, ctx);
   const known = new Set(base.variants.map((v) => v.key));
 
@@ -43,17 +68,18 @@ export function applyListing(template: TemplateConfig, input: Pick<ListingInput,
       problems.push(`Biến thể "${v.key}" không có trong template`);
       continue;
     }
-    const cur = overrides.get(v.key) ?? { key: v.key, disabled: false, price: null, compareAtPrice: null, weightGrams: null, sku: null };
+    const cur = overrides.get(v.key) ?? blankOverride(v.key);
     overrides.set(v.key, {
       ...cur,
       disabled: cur.disabled || v.disabled,
       price: v.price ?? cur.price,
       compareAtPrice: v.compareAtPrice ?? cur.compareAtPrice,
+      quantity: v.quantity ?? cur.quantity,
     });
   }
   for (const v of base.variants) {
     if (!excludedIdx.some((e) => e.values.has(v.values[e.index]!))) continue;
-    const cur = overrides.get(v.key) ?? { key: v.key, disabled: false, price: null, compareAtPrice: null, weightGrams: null, sku: null };
+    const cur = overrides.get(v.key) ?? blankOverride(v.key);
     overrides.set(v.key, { ...cur, disabled: true });
   }
 
@@ -97,6 +123,21 @@ export interface ProductSetBuild {
   status: 'DRAFT' | 'ACTIVE';
   images: ListingImageInput[];
   files: Map<string, FileRef>;
+  /** Kho cần ghi: kho hàng và các biến thể (theo khoá) có số lượng phải ghi. Không có = không đụng số lượng trên store. */
+  stock?: { locationId: string; keys: Set<string> } | null;
+}
+
+/**
+ * Biến thể cần ghi số lượng kho: mới, hoặc số muốn đặt khác lần ghi trước.
+ * Ô không đổi thì không gửi, để số đã giảm do bán hàng (hoặc sửa trên Shopify) được giữ nguyên.
+ */
+export function stockToWrite(active: ComputedVariant[], written: Record<string, number>): Set<string> {
+  return new Set(active.filter((v) => v.quantity !== null && written[v.key] !== v.quantity).map((v) => v.key));
+}
+
+/** Số lượng đang muốn đặt của mọi biến thể được đăng, lưu lại sau khi ghi thành công. */
+export function stockMap(active: ComputedVariant[]): Record<string, number> {
+  return Object.fromEntries(active.filter((v) => v.quantity !== null).map((v) => [v.key, v.quantity!]));
 }
 
 const money = (n: number) => n.toFixed(2);
@@ -140,7 +181,7 @@ export function buildProductSetInput(b: ProductSetBuild) {
         price: money(v.price),
         compareAtPrice: v.compareAtPrice === null ? null : money(v.compareAtPrice),
         taxable: d.taxable,
-        inventoryPolicy: d.trackInventory ? 'DENY' : 'CONTINUE',
+        inventoryPolicy: d.trackInventory && !d.oversell ? 'DENY' : 'CONTINUE',
         inventoryItem: {
           sku: v.sku || null,
           tracked: d.trackInventory,
@@ -148,6 +189,7 @@ export function buildProductSetInput(b: ProductSetBuild) {
           ...(v.cost !== null ? { cost: money(v.cost) } : {}),
           measurement: { weight: { value: v.weightGrams, unit: 'GRAMS' } },
         },
+        ...(b.stock?.keys.has(v.key) && v.quantity !== null ? { inventoryQuantities: [{ locationId: b.stock.locationId, name: 'available', quantity: v.quantity }] } : {}),
         ...(img ? { file: fileInput(b.files.get(img.uploadId)!, img.alt || b.title) } : {}),
       };
     }),
@@ -190,7 +232,12 @@ export interface StoreForCheck {
   status: 'CONNECTED' | 'TOKEN_ERROR' | 'UNINSTALLED';
   currency: string | null;
   missingScopes: string[];
+  /** Quyền app đã được cấp; bỏ trống thì không kiểm tra quyền ghi kho. */
+  grantedScopes?: string[];
 }
+
+/** Scope cần thêm khi ghi số lượng kho. */
+export const STOCK_SCOPES = ['write_inventory', 'read_locations'];
 
 /** Scope bắt buộc để đăng (read_orders/read_reports chỉ cần cho thống kê). */
 export const PUBLISH_SCOPES = ['write_products', 'write_publications', 'write_files'];
@@ -254,6 +301,13 @@ export function localChecks(c: LocalCheckInput): Check[] {
     else push('weight', 'ok', 'Cân nặng > 0 ở mọi biến thể', 'variants');
   }
 
+  // Kho
+  if (config.defaults.trackInventory) {
+    const empty = config.defaults.oversell ? [] : active.filter((v) => v.quantity === 0);
+    if (empty.length) push('stock', 'warning', `Kho bằng 0, khách sẽ thấy “hết hàng”: ${sample(empty.map((v) => v.key))}`, 'variants');
+    else push('stock', 'ok', `Theo dõi kho: ${active.reduce((n, v) => n + (v.quantity ?? 0), 0).toLocaleString('vi-VN')} sản phẩm${config.defaults.oversell ? ', vẫn bán khi hết hàng' : ''}`, 'variants');
+  }
+
   // Ảnh
   if (c.images.length === 0) push('images', 'error', 'Chưa có ảnh sản phẩm', 'images');
   else {
@@ -288,6 +342,10 @@ export function localChecks(c: LocalCheckInput): Check[] {
   for (const s of c.stores) {
     if (s.status !== 'CONNECTED') push(`store-${s.id}`, 'error', `${s.name}: mất kết nối, liên hệ Admin`, 'stores');
     const missing = [...PUBLISH_SCOPES, ...(c.extraPublishScopes ?? [])].filter((x) => s.missingScopes.includes(x));
+    if (config.defaults.trackInventory && s.grantedScopes) {
+      const lack = STOCK_SCOPES.filter((x) => !s.grantedScopes!.includes(x));
+      if (lack.length) push(`store-stock-${s.id}`, 'error', `${s.name}: app chưa có quyền ${lack.join(', ')} để ghi số lượng kho`, 'stores');
+    }
     if (missing.length) push(`store-scope-${s.id}`, 'error', `${s.name}: thiếu quyền ${missing.join(', ')}`, 'stores');
   }
   const currencies = [...new Set(c.stores.map((s) => s.currency).filter(Boolean))];

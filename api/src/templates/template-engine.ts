@@ -12,8 +12,10 @@ export interface ComputedVariant {
   weightGrams: number;
   sku: string;
   disabled: boolean;
+  /** Số lượng kho ghi khi đăng; null = không theo dõi kho. */
+  quantity: number | null;
   /** Trường nào đang bị sửa riêng ở lớp 3. */
-  overridden: { price: boolean; compareAtPrice: boolean; weightGrams: boolean; sku: boolean; disabled: boolean };
+  overridden: { price: boolean; compareAtPrice: boolean; weightGrams: boolean; sku: boolean; disabled: boolean; quantity: boolean };
 }
 
 export interface Issue {
@@ -234,12 +236,14 @@ export function analyze(config: TemplateConfig, ctx: Pick<RenderContext, 'templa
       weightGrams: o?.weightGrams ?? Math.max(0, weight),
       sku: o?.sku ?? sku,
       disabled: o?.disabled ?? false,
+      quantity: config.defaults.trackInventory ? (o?.quantity ?? config.defaults.stockQuantity) : null,
       overridden: {
         price: o?.price != null,
         compareAtPrice: o?.compareAtPrice != null,
         weightGrams: o?.weightGrams != null,
         sku: o?.sku != null,
         disabled: o?.disabled ?? false,
+        quantity: o?.quantity != null,
       },
     };
   });

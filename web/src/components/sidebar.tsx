@@ -15,6 +15,8 @@ interface NavItem {
 const MAIN: NavItem[] = [
   { label: "Store", href: "/stores" },
   { label: "Template", href: "/templates" },
+  { label: "Collections", href: "/collections" },
+  { label: "Menu", href: "/menus" },
   { label: "Ideas TikTok", href: "/ideas" },
   { label: "List Ideas", href: "/list-ideas" },
   { label: "Mockup", href: "/mockups" },

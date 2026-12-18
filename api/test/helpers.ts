@@ -20,6 +20,10 @@ import { FakeAiImage } from './fake-ai-image.js';
 import { AiImageClient } from '../src/board-archive/ai-image.client.js';
 import { BoardArchiveClient } from '../src/board-archive/board-archive.client.js';
 import { FakeCatalog } from './fake-catalog.js';
+import { FakeCollections } from './fake-collections.js';
+import { FakeMenus } from './fake-menus.js';
+import { ShopifyMenus } from '../src/menus/shopify-menus.js';
+import { ShopifyCollections } from '../src/collections/shopify-collections.js';
 import { FakeFeline, felineClientFrom } from './fake-feline.js';
 import {
   ShopifyAuthError,
@@ -35,6 +39,8 @@ export class FakeShopify {
   /** Token đã bị Shopify thu hồi (readStore từ chối). */
   revoked = new Set<string>();
   ordersToday = 3;
+  /** Quyền app không được cấp. */
+  withoutScopes = new Set<string>();
   private seq = 0;
 
   reset() {
@@ -42,6 +48,7 @@ export class FakeShopify {
     this.failAuthFor.clear();
     this.revoked.clear();
     this.ordersToday = 3;
+    this.withoutScopes.clear();
   }
 
   async requestToken(domain: string, _clientId: string, secret: string): Promise<TokenResult> {
@@ -63,7 +70,7 @@ export class FakeShopify {
       shopName: `Shop ${domain}`,
       currency: 'USD',
       timezone: 'Asia/Ho_Chi_Minh',
-      grantedScopes: partial ? ['write_products'] : ['write_products', 'write_publications', 'write_files', 'write_metaobjects', 'read_themes', 'read_orders', 'read_reports'],
+      grantedScopes: partial ? ['write_products'] : ['write_products', 'write_publications', 'write_files', 'write_metaobjects', 'read_themes', 'read_orders', 'read_reports', 'write_inventory', 'read_locations', 'write_online_store_navigation'].filter((x) => !this.withoutScopes.has(x)),
       missingScopes: partial ? ['write_publications', 'write_files', 'write_metaobjects', 'read_themes', 'read_orders', 'read_reports'] : [],
       productsCount: 12,
       ordersToday: this.ordersToday,
@@ -77,6 +84,8 @@ export interface TestContext {
   prisma: PrismaService;
   shopify: FakeShopify;
   catalog: FakeCatalog;
+  collections: FakeCollections;
+  menus: FakeMenus;
   ql: FakeShopifyQl;
   feline: FakeFeline;
   images: FakeImages;
@@ -88,6 +97,8 @@ export interface TestContext {
 export async function createTestApp(): Promise<TestContext> {
   const shopify = new FakeShopify();
   const catalog = new FakeCatalog();
+  const collections = new FakeCollections();
+  const menus = new FakeMenus(collections);
   const ql = new FakeShopifyQl();
   const feline = new FakeFeline();
   const images = new FakeImages();
@@ -101,6 +112,10 @@ export async function createTestApp(): Promise<TestContext> {
     .useValue(shopify)
     .overrideProvider(ShopifyCatalog)
     .useValue(catalog)
+    .overrideProvider(ShopifyCollections)
+    .useValue(collections)
+    .overrideProvider(ShopifyMenus)
+    .useValue(menus)
     .overrideProvider(ShopifyQl)
     .useValue(ql)
     .overrideProvider(FxSource)
@@ -119,7 +134,7 @@ export async function createTestApp(): Promise<TestContext> {
   const app = moduleRef.createNestApplication({ logger: false });
   setupApp(app);
   await app.init();
-  return { app, prisma: app.get(PrismaService), shopify, catalog, ql, feline, images, listIdeas, board, ai };
+  return { app, prisma: app.get(PrismaService), shopify, catalog, collections, menus, ql, feline, images, listIdeas, board, ai };
 }
 
 export async function resetDb(prisma: PrismaService): Promise<void> {

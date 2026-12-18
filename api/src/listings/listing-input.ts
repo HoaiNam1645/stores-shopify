@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { cleanDescription } from '../common/html.js';
-import { MAX_VARIANTS, optionKey } from '../templates/template-config.js';
+import { MAX_VARIANTS, optionKey, stockQuantity } from '../templates/template-config.js';
 
 const money = z.number().min(0, 'Giá không được âm').max(1_000_000).transform((n) => Math.round(n * 100) / 100);
 
@@ -26,10 +26,21 @@ export const listingInputSchema = z.object({
         price: money.nullable().default(null),
         compareAtPrice: money.nullable().default(null),
         disabled: z.boolean().default(false),
+        /** Số lượng kho riêng; null = theo số chung của sản phẩm hoặc template. */
+        quantity: stockQuantity.nullable().default(null),
       }),
     )
     .max(MAX_VARIANTS)
     .default([]),
+  /** Kho riêng cho sản phẩm này; null = theo template. quantity null = số lượng trong template. */
+  inventory: z
+    .object({ track: z.boolean(), oversell: z.boolean().default(false), quantity: stockQuantity.nullable().default(null) })
+    .nullable()
+    .default(null),
+  /** Collection (handle) của sản phẩm này; null = theo template. */
+  collections: z.array(z.string().trim().min(1).max(255)).max(50).nullable().default(null),
+  /** Chỉ dùng khi sửa: ghi lại toàn bộ số lượng kho lên store, kể cả ô không đổi. Không lưu. */
+  restock: z.boolean().default(false),
   /** Thứ tự = thứ tự ảnh trên Shopify; ảnh đầu là ảnh chính. Gán ảnh cho một giá trị option (thường là màu). */
   images: z
     .array(

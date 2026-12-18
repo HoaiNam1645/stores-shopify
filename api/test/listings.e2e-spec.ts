@@ -292,6 +292,7 @@ describe('Lỗi, thử lại, sửa', () => {
     const t = await ctx.prisma.template.findUniqueOrThrow({ where: { id: w.templateId } });
     const config = t.config as { defaults: { collections: string[]; themeTemplate: string } };
     config.defaults.collections = ['personalized', 'best-sellers', 'khong-co'];
+    ctx.collections.seed('Best', { id: 'gid://shopify/Collection/9', sources: [ctx.collections.source({ rules: [{ id: 'r', field: 'TAG', relation: 'TAGGED_WITH', values: ['x'], valueMatch: 'ANY' }] })] });
     config.defaults.themeTemplate = 'khong-co';
     await ctx.prisma.template.update({ where: { id: t.id }, data: { config } });
     const img = await upload(w.admin);
@@ -303,7 +304,7 @@ describe('Lỗi, thử lại, sửa', () => {
     const p = ctx.catalog.product('store-a.myshopify.com', l.id)!;
     // Collection tự động không thêm thủ công (Shopify từ chối), chỉ ghi chú
     expect(p.collections).toEqual(['gid://shopify/Collection/1']);
-    expect(target.steps.find((s: { key: string }) => s.key === 'collections').note).toBe('1 collection; collection tự động best-sellers: Shopify tự xếp theo điều kiện');
+    expect(target.steps.find((s: { key: string }) => s.key === 'collections').note).toBe('1 collection; không khớp điều kiện của best-sellers nên đã thêm tay');
     expect((p.input as { templateSuffix: string | null }).templateSuffix).toBeNull();
   });
 });
@@ -469,4 +470,103 @@ describe('Đồng bộ với Shopify', () => {
     expect((await w.user.post('/api/listings/sync-shop').expect(200)).body.stores).toBe(0);
     expect(ctx.catalog.count('productsState')).toBe(calls);
   });
+});
+
+describe('Kho và collection riêng của sản phẩm', () => {
+  const S = 'Unisex Tee / Black / S';
+  type V = { optionValues: { name: string }[]; inventoryQuantities?: { quantity: number; locationId: string }[]; inventoryItem: { tracked: boolean } };
+  const sent = (id: string) => (ctx.catalog.product('store-a.myshopify.com', id)!.input.variants as V[]).filter((v) => v.inventoryQuantities).map((v) => [v.optionValues.map((o) => o.name).join(' / '), v.inventoryQuantities![0]!.quantity] as const);
+
+  it('ghi kho từng biến thể khi đăng; sửa lại chỉ ghi ô đổi số; chọn "ghi lại" thì ghi hết', async () => {
+    const w = await world();
+    const img = await upload(w.user);
+    const inventory = { track: true, oversell: false, quantity: 50 };
+    const body = baseInput(w, [img], { inventory, variants: [{ key: S, quantity: 5 }] });
+    const pv = await w.user.post('/api/listings/preview').send(body).expect(200);
+    expect(pv.body.inventory).toMatchObject({ track: true, total: 43 * 50 + 5, template: { track: false } });
+    expect(pv.body.variants.find((v: { key: string }) => v.key === S)).toMatchObject({ templateQuantity: 50, quantity: 5 });
+
+    const id = (await w.user.post('/api/listings').send(body).expect(201)).body.listing.id as string;
+    await runner.drain();
+    expect(sent(id)).toHaveLength(44);
+    expect(sent(id).find(([k]) => k === S)![1]).toBe(5);
+
+    // Đổi tên: không ghi kho, để số đã bán bớt được giữ nguyên.
+    await w.user.put(`/api/listings/${id}`).send({ ...body, title: 'Tên mới' }).expect(200);
+    await runner.drain();
+    expect(sent(id)).toEqual([]);
+    const v = (await w.user.get(`/api/listings/${id}`).expect(200)).body.listing;
+    expect(v.targets[0].steps.find((s: { key: string }) => s.key === 'product').note).toContain('giữ nguyên');
+
+    // Đổi một ô, bật lại style đã tắt: ghi đúng ô đó và các biến thể mới.
+    await w.user.put(`/api/listings/${id}`).send({ ...body, excluded: {}, variants: [{ key: S, quantity: 8 }] }).expect(200);
+    await runner.drain();
+    expect(sent(id)).toHaveLength(1 + 24);
+    expect(sent(id)[0]).toEqual([S, 8]);
+
+    await w.user.put(`/api/listings/${id}`).send({ ...body, excluded: {}, variants: [{ key: S, quantity: 8 }], restock: true }).expect(200);
+    await runner.drain();
+    expect(sent(id)).toHaveLength(68);
+    expect((await w.user.get(`/api/listings/${id}`).expect(200)).body.listing.input.restock).toBe(false);
+  });
+
+  it('store chưa cấp quyền kho: chặn khi có theo dõi kho, không chặn khi tắt', async () => {
+    ctx.shopify.withoutScopes.add('read_locations');
+    const w = await world();
+    const img = await upload(w.user);
+    const r = await w.user.post('/api/listings').send(baseInput(w, [img], { inventory: { track: true, quantity: 5 } })).expect(400);
+    expect(r.body.message.join(' ')).toContain('read_locations');
+    await w.user.post('/api/listings').send(baseInput(w, [img])).expect(201);
+  });
+
+  it('số lượng âm hoặc lẻ bị từ chối', async () => {
+    const w = await world();
+    await w.user.post('/api/listings/preview').send(baseInput(w, [], { variants: [{ key: S, quantity: -1 }] })).expect(400);
+    await w.user.post('/api/listings/preview').send(baseInput(w, [], { variants: [{ key: S, quantity: 1.5 }] })).expect(400);
+  });
+
+  it('bỏ chọn collection thì chỉ gỡ cái hệ thống đã gắn, giữ cái người bán tự thêm', async () => {
+    const w = await world();
+    const img = await upload(w.user);
+    ctx.catalog.collections.set('gifts', 'gid://shopify/Collection/2');
+    const body = baseInput(w, [img], { collections: ['personalized', 'gifts'] });
+    const id = (await w.user.post('/api/listings').send(body).expect(201)).body.listing.id as string;
+    await runner.drain();
+    const p = () => ctx.catalog.product('store-a.myshopify.com', id)!;
+    expect(p().collections).toEqual(['gid://shopify/Collection/1', 'gid://shopify/Collection/2']);
+    p().collections.push('gid://shopify/Collection/seller');
+    await w.user.put(`/api/listings/${id}`).send({ ...body, collections: ['gifts'] }).expect(200);
+    await runner.drain();
+    expect(p().collections).toEqual(['gid://shopify/Collection/2', 'gid://shopify/Collection/seller']);
+    await w.user.put(`/api/listings/${id}`).send({ ...body, collections: [] }).expect(200);
+    await runner.drain();
+    expect(p().collections).toEqual(['gid://shopify/Collection/seller']);
+    ctx.catalog.collections.delete('gifts');
+  });
+
+  it('collection tự động: khớp điều kiện thì để Shopify xếp, không khớp thì thêm tay; bỏ chọn thì chỉ bỏ phần thêm tay', async () => {
+    const w = await world();
+    const img = await upload(w.user);
+    const smart = 'gid://shopify/Collection/9';
+    const src = ctx.collections.source({ rules: [{ id: 'r', field: 'TAG', relation: 'TAGGED_WITH', values: ['x'], valueMatch: 'ANY' }] });
+    ctx.collections.seed('Best', { id: smart, sources: [src] });
+    const body = baseInput(w, [img], { collections: ['best-sellers'] });
+    const id = (await w.user.post('/api/listings').send(body).expect(201)).body.listing.id as string;
+    await runner.drain();
+    const pid = ctx.catalog.product('store-a.myshopify.com', id)!.id;
+    const note = async () => (await w.user.get(`/api/listings/${id}`).expect(200)).body.listing.targets[0].steps.find((s: { key: string }) => s.key === 'collections').note as string;
+    const live = () => ctx.collections.rows.get(smart)!.sources[0]!;
+    expect(live().picked).toEqual([pid]);
+    expect(await note()).toContain('đã thêm tay');
+
+    live().matches = [pid];
+    await w.user.put(`/api/listings/${id}`).send({ ...body, collections: [] }).expect(200);
+    await runner.drain();
+    expect(live()).toMatchObject({ picked: [], matches: [pid], excluded: [] });
+
+    await w.user.put(`/api/listings/${id}`).send(body).expect(200);
+    await runner.drain();
+    expect(live().picked).toEqual([]);
+    expect(await note()).toBe('có trong collection tự động best-sellers');
+  }, 20_000);
 });

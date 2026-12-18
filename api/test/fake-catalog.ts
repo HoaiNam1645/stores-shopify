@@ -143,6 +143,15 @@ export class FakeCatalog {
   async productReviewReferences(_d: string, _t: string, productId: string) {
     return this.byId(productId).reviews.map(({ id, handle }) => ({ id, handle }));
   }
+  async defaultLocation() {
+    this.hit('defaultLocation');
+    return { id: 'gid://shopify/Location/1', name: 'Kho chính' };
+  }
+  async leaveCollections(_d: string, _t: string, productId: string, ids: string[]) {
+    this.hit('leaveCollections');
+    const p = this.byId(productId);
+    p.collections = p.collections.filter((c) => !ids.includes(c));
+  }
   async joinCollections(_d: string, _t: string, productId: string, ids: string[]) {
     this.hit('joinCollections');
     if (ids.some((id) => [...this.smartCollections.values()].includes(id))) throw new ShopifyUserError('Cannot add products to smart collections');

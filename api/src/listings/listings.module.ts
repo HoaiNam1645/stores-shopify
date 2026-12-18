@@ -10,12 +10,13 @@ import { ListingsService } from './listings.service.js';
 import { ProductSyncService } from './product-sync.service.js';
 import { PublishRunner } from './publish-runner.js';
 import { ReviewPublisher } from './review-publisher.js';
+import { ShopifyCollections } from '../collections/shopify-collections.js';
 import { ShopifyCatalog } from './shopify-catalog.js';
 
 @Module({
   imports: [StoresModule, TemplatesModule, KeywordsModule, UploadsModule, ListIdeasModule],
   controllers: [ListingsController],
-  providers: [ListingsService, ListingsHistoryService, PublishRunner, ReviewPublisher, ShopifyCatalog, ProductSyncService],
-  exports: [ListingsService, PublishRunner],
+  providers: [ListingsService, ListingsHistoryService, PublishRunner, ReviewPublisher, ShopifyCatalog, ShopifyCollections, ProductSyncService],
+  exports: [ListingsService, PublishRunner, ShopifyCatalog, ShopifyCollections],
 })
 export class ListingsModule {}

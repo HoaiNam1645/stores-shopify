@@ -260,6 +260,11 @@ model ListingTarget {
   shopSyncedAt  DateTime?           @map("shop_synced_at")
   /// Ảnh đã có trên store này: { [uploadId]: mediaId }, để thử lại/cập nhật không tải lại.
   media         Json                @default("{}")
+  /// Số lượng kho đã ghi lên store này ở lần đăng gần nhất: { "Black / S": 50 }. Đăng lại chỉ ghi ô đã đổi số,
+  /// để không trả kho về số ban đầu sau khi đã bán bớt.
+  stock         Json                @default("{}")
+  /// Collection do hệ thống gắn: { [handle]: collectionId }. Bỏ chọn thì chỉ gỡ đúng những cái này.
+  collections   Json                @default("{}")
   error         String?
   attempts      Int                 @default(0)
   queuedAt      DateTime            @default(now()) @map("queued_at")

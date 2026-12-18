@@ -17,7 +17,7 @@ const ACCEPT = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const MAX_BYTES = 20 * 1024 * 1024;
 
 /** Tải một file lên /api/uploads, báo tiến độ (fetch chưa có tiến độ tải lên nên dùng XHR). */
-function uploadFile(file: File, onProgress: (p: number) => void): Promise<UploadInfo> {
+export function uploadFile(file: File, onProgress: (p: number) => void): Promise<UploadInfo> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/uploads");

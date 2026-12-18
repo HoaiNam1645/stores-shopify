@@ -9,6 +9,8 @@ import {
   localChecks,
   productCodeFor,
   renderListingContent,
+  stockMap,
+  stockToWrite,
   usedOptions,
   type FileRef,
   type StoreForCheck,
@@ -189,5 +191,66 @@ describe('localChecks', () => {
     ]);
     const checks = localChecks({ title: 'Áo Hello Kitty', templateKind: 'Áo', otherKinds: [], applied: a, images: [img(U1)], keywordHits: hits, stores: [store()] });
     expect(checks.filter((c) => c.area === 'keywords').map((c) => c.level)).toEqual(['error', 'error', 'error', 'error', 'error', 'warning', 'warning', 'warning', 'warning']);
+  });
+});
+
+describe('kho theo biến thể', () => {
+  const S = 'Unisex Tee / Black / S';
+  const M = 'Unisex Tee / Black / M';
+  const own = (key: string, quantity: number | null) => ({ key, price: null, compareAtPrice: null, disabled: false, quantity });
+  const track = (quantity: number | null, oversell = false) => ({ track: true, oversell, quantity });
+  const q = (a: ReturnType<typeof applyListing>, key: string) => a.active.find((v) => v.key === key)!.quantity;
+  const content = { descriptionHtml: '', seoTitle: '', seoDescription: '', handle: 'h' };
+  const build = (a: ReturnType<typeof applyListing>, stock: { locationId: string; keys: Set<string> } | null) =>
+    buildProductSetInput({ config: a.config, active: a.active, content, title: 't', handle: 'h', status: 'DRAFT', images: [], files: new Map(), stock });
+
+  it('mặc định không theo dõi kho: không có số lượng, vẫn bán khi hết', () => {
+    const a = applyListing(shirt(), none, ctx);
+    expect(q(a, S)).toBeNull();
+    const v = build(a, null).variants[0]!;
+    expect(v.inventoryPolicy).toBe('CONTINUE');
+    expect(v).not.toHaveProperty('inventoryQuantities');
+  });
+
+  it('ưu tiên: ô riêng của sản phẩm > số chung của sản phẩm > ô riêng của template > số chung của template', () => {
+    const t = shirt();
+    t.defaults.trackInventory = true;
+    t.defaults.stockQuantity = 100;
+    t.overrides = [{ key: S, disabled: false, price: null, compareAtPrice: null, weightGrams: null, sku: null, quantity: 7 }];
+    const a = applyListing(t, none, ctx);
+    expect([q(a, S), q(a, M)]).toEqual([7, 100]);
+    const b = applyListing(t, { ...none, inventory: track(50), variants: [own(M, 0)] }, ctx);
+    expect([q(b, S), q(b, M)]).toEqual([50, 0]);
+    const c = applyListing(t, { ...none, inventory: track(null) }, ctx);
+    expect([q(c, S), q(c, M)]).toEqual([7, 100]);
+    expect(q(applyListing(t, { ...none, inventory: { track: false, oversell: false, quantity: null } }, ctx), S)).toBeNull();
+  });
+
+  it('chỉ ghi kho cho biến thể mới hoặc đổi số; DENY trừ khi cho bán quá', () => {
+    const a = applyListing(shirt(), { ...none, inventory: track(50), variants: [own(S, 5)] }, ctx);
+    const keys = stockToWrite(a.active, { ...stockMap(a.active), [S]: 9 });
+    expect([...keys]).toEqual([S]);
+    const out = build(a, { locationId: 'L', keys }).variants;
+    expect(out[0]).toMatchObject({ inventoryPolicy: 'DENY', inventoryItem: { tracked: true }, inventoryQuantities: [{ locationId: 'L', name: 'available', quantity: 5 }] });
+    expect(out.filter((v) => 'inventoryQuantities' in v)).toHaveLength(1);
+    const o = applyListing(shirt(), { ...none, inventory: track(0, true) }, ctx);
+    expect(build(o, null).variants[0]!.inventoryPolicy).toBe('CONTINUE');
+  });
+
+  it('kiểm tra: thiếu quyền kho thì chặn, kho 0 thì cảnh báo', () => {
+    const a = applyListing(shirt(), { ...none, inventory: track(0) }, ctx);
+    const base = { title: 'Áo', templateKind: 'Áo', otherKinds: [], applied: a, images: [], keywordHits: [] };
+    const checks = localChecks({ ...base, stores: [store({ grantedScopes: ['write_inventory'] })] });
+    expect(checks.find((c) => c.id === 'stock')!.level).toBe('warning');
+    expect(checks.find((c) => c.id === 'store-stock-s1')).toMatchObject({ level: 'error', message: expect.stringContaining('read_locations') as string });
+    expect(localChecks({ ...base, stores: [store({ grantedScopes: ['write_inventory', 'read_locations'] })] }).some((c) => c.id === 'store-stock-s1')).toBe(false);
+  });
+
+  it('collection riêng thay collection của template', () => {
+    const t = shirt();
+    t.defaults.collections = ['a'];
+    expect(applyListing(t, { ...none, collections: null }, ctx).config.defaults.collections).toEqual(['a']);
+    expect(applyListing(t, { ...none, collections: [] }, ctx).config.defaults.collections).toEqual([]);
+    expect(applyListing(t, { ...none, collections: ['b', 'b'] }, ctx).config.defaults.collections).toEqual(['b']);
   });
 });

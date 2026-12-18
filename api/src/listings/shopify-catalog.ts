@@ -64,16 +64,18 @@ export class ShopifyCatalog {
   private readonly definitionsReady = new Set<string>();
   private readonly publicationCache = new Map<string, { id: string | null; at: number }>();
 
+  private readonly locationCache = new Map<string, { location: { id: string; name: string } | null; at: number }>();
+
   constructor(private readonly client: ShopifyClient) {}
 
   /** Chạy GraphQL, ném lỗi rõ ràng khi có lỗi cấp truy vấn. */
-  async q<T>(domain: string, token: string, query: string, variables?: Record<string, unknown>): Promise<T> {
-    const r: GraphqlResult<T> = await this.client.graphql<T>(domain, token, query, variables);
+  async q<T>(domain: string, token: string, query: string, variables?: Record<string, unknown>, opts?: { once?: boolean }): Promise<T> {
+    const r: GraphqlResult<T> = await this.client.graphql<T>(domain, token, query, variables, opts);
     if (r.errors.length || !r.data) throw new ShopifyRequestError(r.errors.map((e) => e.message).join('; ') || 'Shopify không trả dữ liệu');
     return r.data;
   }
 
-  private userErrors(errs: { message: string; code?: string | null; field?: string[] | null }[] | undefined) {
+  userErrors(errs: { message: string; code?: string | null; field?: string[] | null }[] | undefined) {
     if (errs?.length) throw new ShopifyUserError(errs.map((e) => e.message).join('; '), errs.map((e) => e.code ?? '').filter(Boolean));
   }
 
@@ -121,8 +123,17 @@ export class ShopifyCatalog {
     return id;
   }
 
+  /** Kho hàng mặc định của store (nơi ghi số lượng). Cache 10 phút. */
+  async defaultLocation(domain: string, token: string): Promise<{ id: string; name: string } | null> {
+    const hit = this.locationCache.get(domain);
+    if (hit && Date.now() - hit.at < 600_000) return hit.location;
+    const d = await this.q<{ location: { id: string; name: string } | null }>(domain, token, '{ location { id name } }');
+    this.locationCache.set(domain, { location: d.location, at: Date.now() });
+    return d.location;
+  }
+
   /**
-   * Collection theo handle. smart = collection tự động (có điều kiện): Shopify không cho thêm sản phẩm thủ công,
+   * Collection theo handle. smart = collection tự động (có điều kiện): không dùng collectionsToJoin được,
    * sản phẩm tự vào nếu khớp điều kiện.
    */
   async collectionsByHandle(domain: string, token: string, handles: string[]): Promise<{ found: { handle: string; id: string; title: string; smart: boolean }[]; missing: string[] }> {
@@ -132,12 +143,12 @@ export class ShopifyCatalog {
     for (let i = 0; i < handles.length; i += 20) {
       const chunk = handles.slice(i, i + 20);
       const query = `query(${chunk.map((_, j) => `$h${j}: String!`).join(', ')}) { ${chunk
-        .map((_, j) => `c${j}: collectionByIdentifier(identifier: { handle: $h${j} }) { id title ruleSet { appliedDisjunctively } }`)
+        .map((_, j) => `c${j}: collectionByIdentifier(identifier: { handle: $h${j} }) { id title sources { __typename ... on CollectionConditionsSource { inclusion { conditions { id } } } } ruleSet { appliedDisjunctively } }`)
         .join(' ')} }`;
-      const d = await this.q<Record<string, { id: string; title: string; ruleSet: unknown } | null>>(domain, token, query, Object.fromEntries(chunk.map((h, j) => [`h${j}`, h])));
+      const d = await this.q<Record<string, { id: string; title: string; ruleSet: unknown; sources: { inclusion?: { conditions: unknown[] } }[] } | null>>(domain, token, query, Object.fromEntries(chunk.map((h, j) => [`h${j}`, h])));
       chunk.forEach((h, j) => {
         const c = d[`c${j}`];
-        if (c) found.push({ handle: h, id: c.id, title: c.title, smart: c.ruleSet !== null });
+        if (c) found.push({ handle: h, id: c.id, title: c.title, smart: c.ruleSet !== null || c.sources.some((s) => (s.inclusion?.conditions.length ?? 0) > 0) });
         else missing.push(h);
       });
     }
@@ -328,6 +339,21 @@ export class ShopifyCatalog {
       token,
       'mutation($p: ProductUpdateInput!) { productUpdate(product: $p) { userErrors { field message } } }',
       { p: { id: productId, collectionsToJoin: collectionIds } },
+    );
+    this.userErrors(d.productUpdate.userErrors);
+  }
+
+  /** Gỡ sản phẩm khỏi các collection (bỏ qua collection đã bị xoá trên store). */
+  async leaveCollections(domain: string, token: string, productId: string, collectionIds: string[]): Promise<void> {
+    if (!collectionIds.length) return;
+    const alive = await this.q<{ nodes: ({ id: string } | null)[] }>(domain, token, 'query($ids: [ID!]!) { nodes(ids: $ids) { id } }', { ids: collectionIds });
+    const ids = alive.nodes.filter((n) => n !== null).map((n) => n.id);
+    if (!ids.length) return;
+    const d = await this.q<{ productUpdate: { userErrors: { message: string }[] } }>(
+      domain,
+      token,
+      'mutation($p: ProductUpdateInput!) { productUpdate(product: $p) { userErrors { field message } } }',
+      { p: { id: productId, collectionsToLeave: ids } },
     );
     this.userErrors(d.productUpdate.userErrors);
   }

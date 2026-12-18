@@ -39,6 +39,7 @@ const storeChecksSchema = z.object({
   listingId: z.string().uuid().nullable().default(null),
   storeIds: z.array(z.string().uuid()).max(50),
   handle: z.string().max(255).default(''),
+  collections: listingInputSchema.shape.collections,
 });
 
 const retrySchema = z.object({}).passthrough();
@@ -103,7 +104,7 @@ export class ListingsService {
   }
 
   /** Tính toàn bộ: biến thể, nội dung, kiểm tra. Dùng chung cho xem trước và khi đăng thật. */
-  private async evaluate(src: Source, input: Pick<ListingInput, 'title' | 'excluded' | 'variants' | 'images' | 'descriptionHtml' | 'source' | 'reviews'>, stores: Store[]) {
+  private async evaluate(src: Source, input: Pick<ListingInput, 'title' | 'excluded' | 'variants' | 'images' | 'descriptionHtml' | 'source' | 'reviews' | 'inventory' | 'collections'>, stores: Store[]) {
     const applied = applyListing(src.config, input, { templateCode: src.template.code, productCode: src.productCode });
     const title = input.title.trim();
     const content = renderListingContent(applied.config, applied.analysis, {
@@ -115,7 +116,7 @@ export class ListingsService {
     });
     const hits = title ? await this.keywords.check(keywordFields(title, content, applied.config, applied.active)) : [];
     const kind = src.listing ? (await this.prisma.template.findUnique({ where: { id: src.template.id }, select: { kind: true } }))?.kind ?? '' : src.template.kind;
-    const storeChecks: StoreForCheck[] = stores.map((s) => ({ id: s.id, name: s.name, status: s.status, currency: s.currency, missingScopes: s.missingScopes }));
+    const storeChecks: StoreForCheck[] = stores.map((s) => ({ id: s.id, name: s.name, status: s.status, currency: s.currency, missingScopes: s.missingScopes, grantedScopes: s.grantedScopes }));
     const checks = localChecks({ title, templateKind: kind, otherKinds: await this.otherKinds(), applied, images: input.images, keywordHits: hits, stores: storeChecks, extraPublishScopes: input.reviews?.enabled || input.source?.platform === 'LIST_IDEAS' ? ['write_metaobjects'] : [] });
     checks.push(...(await this.duplicateChecks(input.source, stores, src.listing?.id ?? null)));
     return { applied, content, hits, checks };
@@ -155,7 +156,7 @@ export class ListingsService {
     const { applied, content, hits, checks } = await this.evaluate(src, input, stores);
 
     // Giá theo template (chưa áp sửa riêng của sản phẩm) để hiện cột "Giá template".
-    const base = applyListing(src.config, { excluded: {}, variants: [] }, { templateCode: src.template.code, productCode: src.productCode });
+    const base = applyListing(src.config, { excluded: {}, variants: [], inventory: input.inventory }, { templateCode: src.template.code, productCode: src.productCode });
     const final = new Map(applied.analysis.variants.map((v) => [v.key, v]));
     const excludedKeys = new Set(Object.entries(input.excluded).flatMap(([k, vals]) => vals.map((v) => `${k}\u0000${v}`)));
     const optionIndex = src.config.options.map((o) => o.key);
@@ -190,6 +191,9 @@ export class ListingsService {
           disabled: f.disabled,
           ownPrice: o?.price ?? null,
           ownCompareAtPrice: o?.compareAtPrice ?? null,
+          /** Số lượng khi không nhập riêng ô này; null = không theo dõi kho. */
+          templateQuantity: b.quantity,
+          quantity: f.quantity,
         };
       }),
       summary: {
@@ -198,6 +202,14 @@ export class ListingsService {
         priceMax: applied.analysis.priceMax,
         options: usedOptions(applied.config, applied.active),
       },
+      /** Đang áp dụng (đã tính phần chọn riêng của sản phẩm) và theo template. */
+      inventory: {
+        track: applied.config.defaults.trackInventory,
+        oversell: applied.config.defaults.oversell,
+        total: applied.active.reduce((n, v) => n + (v.quantity ?? 0), 0),
+        template: { track: src.config.defaults.trackInventory, oversell: src.config.defaults.oversell, quantity: src.config.defaults.stockQuantity },
+      },
+      collections: { current: applied.config.defaults.collections, template: src.config.defaults.collections },
       content,
       // Phần khách thấy trên trang sản phẩm: mô tả đã lọc thẻ để web hiện thẳng, form cá nhân hoá.
       storefront: {
@@ -217,7 +229,7 @@ export class ListingsService {
     const input = parseOrThrow(storeChecksSchema, body);
     const src = await this.source(input.templateId, input.listingId, actor);
     const stores = await this.selectedStores(input.storeIds, actor);
-    const d = src.config.defaults;
+    const d = { ...src.config.defaults, collections: input.collections ?? src.config.defaults.collections };
     const checks: Check[] = [];
     await Promise.all(
       stores.map(async (s) => {
@@ -229,7 +241,7 @@ export class ListingsService {
             if (r.missing.length) checks.push({ id: `remote-coll-${s.id}`, level: 'warning', message: `${s.name}: chưa có collection ${r.missing.join(', ')} (bỏ qua khi đăng)`, area: 'stores' });
             else checks.push({ id: `remote-coll-${s.id}`, level: 'ok', message: `${s.name}: có đủ ${r.found.length} collection`, area: 'stores' });
             const smart = r.found.filter((c) => c.smart);
-            if (smart.length) checks.push({ id: `remote-smart-${s.id}`, level: 'ok', message: `${s.name}: ${smart.map((c) => c.title).join(', ')} là collection tự động, Shopify tự xếp sản phẩm theo điều kiện`, area: 'stores' });
+            if (smart.length) checks.push({ id: `remote-smart-${s.id}`, level: 'ok', message: `${s.name}: ${smart.map((c) => c.title).join(', ')} là collection tự động; sản phẩm không khớp điều kiện sẽ được thêm tay khi đăng`, area: 'stores' });
           }
           if (d.themeTemplate) {
             const ok = await this.catalog.themeTemplateExists(domain, token, d.themeTemplate);
@@ -274,7 +286,7 @@ export class ListingsService {
   }
 
   async create(body: unknown, actor: AuthUser, opts: { batchId?: string } = {}): Promise<ListingWithTargets> {
-    const input = parseOrThrow(listingInputSchema, body);
+    const input: ListingInput = { ...parseOrThrow(listingInputSchema, body), restock: false };
     const src = await this.source(input.templateId, null, actor);
     if (input.source) {
       const found =
@@ -344,7 +356,7 @@ export class ListingsService {
     const src = await this.source(parsed.templateId, id, actor);
     const listing = src.listing!;
     // Nguồn Ideas cố định từ lúc tạo, không đổi qua sửa.
-    const input: ListingInput = { ...parsed, source: sourceOf(listing) };
+    const input: ListingInput = { ...parsed, source: sourceOf(listing), restock: false };
     if (listing.targets.some((t) => t.status === 'RUNNING' || t.status === 'QUEUED')) {
       throw new ConflictException('Sản phẩm đang được đăng, chờ xong rồi sửa');
     }
@@ -381,14 +393,14 @@ export class ListingsService {
         if (t) {
           await tx.listingTarget.update({
             where: { id: t.id },
-            data: { status: 'QUEUED', steps: steps(!!t.productId), error: null, queuedAt: new Date(), startedAt: null, finishedAt: null, storeName: s.name },
+            data: { status: 'QUEUED', steps: steps(!!t.productId), error: null, queuedAt: new Date(), startedAt: null, finishedAt: null, storeName: s.name, ...(parsed.restock ? { stock: {} } : {}) },
           });
         } else {
           await tx.listingTarget.create({ data: { listingId: id, storeId: s.id, storeName: s.name, storeDomain: s.domain, steps: steps(false) } });
         }
       }
     });
-    await this.audit.record({ actorId: actor.id, action: 'listing.update', targetType: 'listing', targetId: id, meta: { stores: stores.map((s) => s.domain) } });
+    await this.audit.record({ actorId: actor.id, action: 'listing.update', targetType: 'listing', targetId: id, meta: { stores: stores.map((s) => s.domain), ...(parsed.restock ? { restock: true } : {}) } });
     return this.getOwned(id, actor);
   }
 

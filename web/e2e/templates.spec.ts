@@ -42,8 +42,8 @@ test.describe("Danh sách template", () => {
     const headers = table.locator("thead th");
     const widths = await headers.evaluateAll((ths) => ths.map((th) => th.getBoundingClientRect().width));
     // Cột Template không được nuốt quá nửa bảng như bản cũ; cột hẹp nhất vẫn đủ đọc.
-    expect(widths[0]! / tableWidth).toBeLessThan(0.35);
-    expect(Math.min(...widths.slice(0, 7))).toBeGreaterThan(60);
+    expect(widths[1]! / tableWidth).toBeLessThan(0.35);
+    expect(Math.min(...widths.slice(1, 8))).toBeGreaterThan(60); // cột 0 là ô chọn
     // Mọi ô trong một dòng cùng chiều cao (căn giữa, không ô nào xuống dòng bất thường).
     const row = table.locator("tbody tr", { hasText: tpl.code });
     const heights = await row.locator("td").evaluateAll((tds) => tds.map((td) => td.getBoundingClientRect().height));
@@ -53,12 +53,12 @@ test.describe("Danh sách template", () => {
     await expect(page).toHaveURL(new RegExp(`/templates/${tpl.id}`));
   });
 
-  test("menu ⋯ có Đăng sản phẩm, Nhân bản và Lưu trữ, đóng bằng Esc", async ({ page }) => {
+  test("menu ⋯ có Đăng sản phẩm, Nhân bản, Lưu trữ và Xoá, đóng bằng Esc", async ({ page }) => {
     await page.goto("/templates");
     const row = page.locator("tbody tr", { hasText: tpl.code });
     await row.getByRole("button", { name: /Thao tác khác/ }).click();
     const menu = page.getByRole("menu");
-    await expect(menu.getByRole("menuitem")).toHaveText(["Đăng sản phẩm", "Nhân bản", "Lưu trữ"]);
+    await expect(menu.getByRole("menuitem")).toHaveText(["Đăng sản phẩm", "Nhân bản", "Lưu trữ", "Xoá"]);
     await page.keyboard.press("Escape");
     await expect(menu).toBeHidden();
   });

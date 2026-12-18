@@ -129,10 +129,61 @@ describe('Template: sửa', () => {
     expect(d1.body.template.name).toBe('Áo thun cơ bản (bản sao)');
   });
 
-  it('chỉ xoá hẳn được template đã lưu trữ; khôi phục được', async () => {
+  it('xoá thẳng được template không dùng; User không xoá được', async () => {
     const a = await admin();
     const t = await createFromPreset(a);
-    await a.delete(`/api/templates/${t.id}`).expect(400);
+    await createUser(ctx.prisma, { email: 'u@x.com' });
+    const u = await loginAs(ctx.app, 'u@x.com');
+    await u.delete(`/api/templates/${t.id}`).expect(403);
+    await a.delete(`/api/templates/${t.id}`).expect(200);
+    await a.get(`/api/templates/${t.id}`).expect(404);
+  });
+
+  it('còn sản phẩm trên store hoặc đang chờ đăng thì không xoá được; xoá trên store rồi hoặc đăng lỗi thì xoá được', async () => {
+    const a = await admin();
+    const t = await createFromPreset(a);
+    const l = await ctx.prisma.listing.create({
+      data: {
+        title: 'Áo', productCode: '0001', handle: 'ao', status: 'DRAFT', templateId: t.id, templateCode: t.code, templateName: t.name, templateVersion: 1, config: {}, input: {}, variantCount: 1,
+        targets: { create: { storeName: 'A', storeDomain: 'a.myshopify.com', steps: [] } },
+      },
+      include: { targets: true },
+    });
+    const set = (data: object) => ctx.prisma.listingTarget.update({ where: { id: l.targets[0]!.id }, data });
+    const count = async () => (await a.get('/api/templates')).body.templates[0].listingCount;
+
+    expect(await count()).toBe(1);
+    await a.delete(`/api/templates/${t.id}`).expect(409); // đang chờ đăng
+    await set({ status: 'SUCCEEDED', productId: 'gid://shopify/Product/1' });
+    const r = await a.delete(`/api/templates/${t.id}`).expect(409); // shopStatus chưa đồng bộ
+    expect(r.body.message).toContain('1 sản phẩm');
+    await set({ shopStatus: 'ACTIVE' });
+    await a.delete(`/api/templates/${t.id}`).expect(409);
+    await set({ status: 'FAILED', productId: null, shopStatus: null });
+    expect(await count()).toBe(0);
+    await set({ status: 'SUCCEEDED', productId: 'gid://shopify/Product/1', shopStatus: 'DELETED' });
+    expect(await count()).toBe(0);
+    await a.delete(`/api/templates/${t.id}`).expect(200);
+    expect((await ctx.prisma.listing.findUniqueOrThrow({ where: { id: l.id } })).templateName).toBe(t.name);
+  });
+
+  it('lô đăng hàng loạt đang chuẩn bị còn dùng thì không xoá được', async () => {
+    const a = await admin();
+    const t = await createFromPreset(a);
+    const batch = await ctx.prisma.listingBatch.create({
+      data: {
+        templateId: t.id, templateName: t.name, status: 'DRAFT', descriptionSource: 'TIKTOK', total: 1,
+        items: { create: { position: 0, ideaStoreId: 1, ideaProductId: 'p', title: 'Áo' } }, // dùng template chung của lô
+      },
+    });
+    await a.delete(`/api/templates/${t.id}`).expect(409);
+    await ctx.prisma.listingBatchItem.updateMany({ where: { batchId: batch.id }, data: { status: 'FAILED' } });
+    await a.delete(`/api/templates/${t.id}`).expect(200);
+  });
+
+  it('lưu trữ, khôi phục, xoá template đã lưu trữ', async () => {
+    const a = await admin();
+    const t = await createFromPreset(a);
     await a.post(`/api/templates/${t.id}/archive`).expect(200);
     expect((await a.get('/api/templates')).body.templates).toHaveLength(0);
     expect((await a.get('/api/templates?archived=1')).body.templates).toHaveLength(1);

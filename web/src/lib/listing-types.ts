@@ -16,6 +16,15 @@ export interface VariantChoice {
   price: number | null;
   compareAtPrice: number | null;
   disabled: boolean;
+  /** Số lượng kho riêng; null = theo số chung. */
+  quantity: number | null;
+}
+
+/** Kho riêng của sản phẩm; quantity null = số lượng trong template. */
+export interface ListingInventory {
+  track: boolean;
+  oversell: boolean;
+  quantity: number | null;
 }
 
 export interface ListingInput {
@@ -30,6 +39,12 @@ export interface ListingInput {
   descriptionHtml: string | null;
   source: ListingSource | null;
   reviews: { enabled: boolean; sourceProductId: string; sourceTitle: string; available: number } | null;
+  /** null = theo template. */
+  inventory: ListingInventory | null;
+  /** Handle collection; null = theo template. */
+  collections: string[] | null;
+  /** Khi sửa: ghi lại toàn bộ số lượng kho lên store. */
+  restock: boolean;
 }
 
 export interface ListingSource {
@@ -71,6 +86,9 @@ export interface PreviewVariant {
   disabled: boolean;
   ownPrice: number | null;
   ownCompareAtPrice: number | null;
+  /** Số lượng khi không nhập riêng; null = không theo dõi kho. */
+  templateQuantity: number | null;
+  quantity: number | null;
 }
 
 export interface Preview {
@@ -80,6 +98,8 @@ export interface Preview {
   options: { key: string; name: string; values: { value: string; swatch: string | null; excluded: boolean }[] }[];
   variants: PreviewVariant[];
   summary: { variantCount: number; priceMin: number | null; priceMax: number | null; options: { key: string; name: string; values: string[] }[] };
+  inventory: { track: boolean; oversell: boolean; total: number; template: { track: boolean; oversell: boolean; quantity: number } };
+  collections: { current: string[]; template: string[] };
   content: { descriptionHtml: string; seoTitle: string; seoDescription: string; handle: string };
   /** Phần khách thấy trên trang sản phẩm; descriptionHtml đã được server lọc thẻ. */
   storefront: { vendor: string; productType: string; descriptionHtml: string; personalization: { title: string; fields: PersonalizationField[] } | null };
