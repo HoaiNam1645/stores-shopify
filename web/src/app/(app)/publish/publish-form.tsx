@@ -67,8 +67,9 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
           variants: listing.input.variants,
           descriptionHtml: listing.input.descriptionHtml ?? null,
           source: listing.source,
+          reviews: listing.input.reviews ?? null,
         }
-      : { templateId: initialTemplateId ?? "", title: "", status: "ACTIVE", storeIds: [], excluded: {}, variants: [], descriptionHtml: null, source: null },
+      : { templateId: initialTemplateId ?? "", title: "", status: "ACTIVE", storeIds: [], excluded: {}, variants: [], descriptionHtml: null, source: null, reviews: null },
   );
   const [images, setImages] = useState<ImageItem[]>(() => (listing?.images ?? []).filter((i) => i.upload).map((i) => ({ uploadId: i.uploadId, alt: i.alt, optionKey: i.optionKey, optionValue: i.optionValue, upload: i.upload! })));
   const [statusTouched, setStatusTouched] = useState(editing);
@@ -112,7 +113,15 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
         if (!alive) return;
         tiktokValueOf.current = Object.fromEntries(p.images.filter((i) => i.tiktokValue).map((i) => [i.upload.id, i.tiktokValue!]));
         setPrep(p);
-        setInput((prev) => ({ ...prev, title: prev.title || p.title, descriptionHtml: p.descriptionHtml || null, source: p.source }));
+        setInput((prev) => ({
+          ...prev,
+          title: prev.title || p.title,
+          descriptionHtml: p.descriptionHtml || null,
+          source: p.source,
+          reviews: p.reviewSource
+            ? { enabled: true, sourceProductId: p.reviewSource.productId, sourceTitle: p.reviewSource.title, available: p.reviewSource.available }
+            : null,
+        }));
         setImages((prev) => (prev.length ? prev : p.images.map((i) => ({ uploadId: i.upload.id, upload: i.upload, alt: "", optionKey: null, optionValue: null }))));
       })
       .catch((err) => alive && setPrepError(errText(err, "Không lấy được dữ liệu sản phẩm TikTok")));
@@ -387,6 +396,30 @@ export function PublishForm({ listing, initialTemplateId, idea }: { listing?: Li
                     </span>
                   </label>
                 </div>
+              </fieldset>
+            )}
+            {idea && (
+              <fieldset className="plain-fieldset" disabled={disabled || !prep?.reviewSource}>
+                <legend className="label">Đánh giá tự động</legend>
+                {!prep ? (
+                  <p className="muted small">Đang tìm sản phẩm tương đồng có review…</p>
+                ) : prep.reviewSource ? (
+                  <label className="radio-card">
+                    <input
+                      type="checkbox"
+                      checked={input.reviews?.enabled ?? false}
+                      onChange={(e) => input.reviews && patch({ reviews: { ...input.reviews, enabled: e.target.checked } })}
+                    />
+                    <span>
+                      <strong>Gắn {Math.min(10, prep.reviewSource.available)} review phù hợp</strong>
+                      <span className="xs muted" title={prep.reviewSource.title}>
+                        Nguồn tương đồng: {prep.reviewSource.title} · tìm theo “{prep.reviewSource.query}”
+                      </span>
+                    </span>
+                  </label>
+                ) : (
+                  <div className="alert alert-warning small">Chưa tìm được sản phẩm cùng loại có nội dung review. Sản phẩm vẫn đăng được nhưng không gắn review.</div>
+                )}
               </fieldset>
             )}
           </section>

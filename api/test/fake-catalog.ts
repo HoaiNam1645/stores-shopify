@@ -11,6 +11,7 @@ interface FakeProduct {
   metafields: Record<string, string>;
   collections: string[];
   published: boolean;
+  reviews: { id: string; handle: string; fields: { key: string; value: string }[] }[];
   /** Trạng thái trên store (sửa trực tiếp trong test để giả lập thao tác trên Shopify admin). */
   status?: ShopProductState['status'];
   title?: string;
@@ -105,7 +106,7 @@ export class FakeCatalog {
       }
       return `gid://shopify/MediaImage/${++this.mediaSeq}`;
     });
-    const p: FakeProduct = existing ?? { domain, id: `gid://shopify/Product/${++this.seq}`, listingId, handle, input, media: [], metafields: {}, collections: [], published: false };
+    const p: FakeProduct = existing ?? { domain, id: `gid://shopify/Product/${++this.seq}`, listingId, handle, input, media: [], metafields: {}, collections: [], published: false, reviews: [] };
     Object.assign(p, { input, media, handle: existing?.handle ?? handle });
     this.products.set(`${domain}|${listingId}`, p);
     return p.id;
@@ -121,6 +122,26 @@ export class FakeCatalog {
       const p = this.byId(x.ownerId);
       p.metafields[`${x.namespace}.${x.key}`] = x.value;
     }
+  }
+  async reviewDefinition() {
+    this.hit('reviewDefinition');
+    return { fields: new Set(['author', 'rating', 'body', 'review_date', 'verified_buyer', 'featured', 'source', 'product']) };
+  }
+  async upsertReview(domain: string, _t: string, handle: string, fields: { key: string; value: string }[]) {
+    this.hit('upsertReview');
+    const product = [...this.products.values()].find((p) => p.domain === domain && fields.some((field) => field.key === 'product' && field.value === p.id));
+    if (!product) throw new Error('Fake review không tìm thấy sản phẩm');
+    const existing = product.reviews.find((review) => review.handle === handle);
+    if (existing) {
+      existing.fields = fields;
+      return existing.id;
+    }
+    const review = { id: `gid://shopify/Metaobject/${++this.seq}`, handle, fields };
+    product.reviews.push(review);
+    return review.id;
+  }
+  async productReviewReferences(_d: string, _t: string, productId: string) {
+    return this.byId(productId).reviews.map(({ id, handle }) => ({ id, handle }));
   }
   async joinCollections(_d: string, _t: string, productId: string, ids: string[]) {
     this.hit('joinCollections');

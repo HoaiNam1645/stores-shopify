@@ -40,6 +40,15 @@ export interface ProductInfo {
   onlineStoreUrl: string | null;
 }
 
+export interface ReviewDefinition {
+  fields: Set<string>;
+}
+
+export interface ProductReviewReference {
+  id: string;
+  handle: string;
+}
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
@@ -260,6 +269,56 @@ export class ShopifyCatalog {
       { m: metafields },
     );
     this.userErrors(d.metafieldsSet.userErrors);
+  }
+
+  /** Kiểm tra data model review mà theme Maconor sử dụng. */
+  async reviewDefinition(domain: string, token: string): Promise<ReviewDefinition> {
+    const d = await this.q<{
+      metaobjectDefinitionByType: { fieldDefinitions: { key: string }[] } | null;
+      metafieldDefinitions: { nodes: { key: string; type: { name: string } }[] };
+    }>(
+      domain,
+      token,
+      'query { metaobjectDefinitionByType(type: "mc_review") { fieldDefinitions { key } } metafieldDefinitions(first: 10, ownerType: PRODUCT, namespace: "mc_reviews") { nodes { key type { name } } } }',
+    );
+    const definition = d.metaobjectDefinitionByType;
+    if (!definition) throw new ShopifyUserError('Store chưa cài định nghĩa Product review (mc_review). Chạy bộ cài review của theme rồi thử lại.');
+    const fields = new Set(definition.fieldDefinitions.map((field) => field.key));
+    for (const key of ['author', 'rating', 'body', 'review_date']) {
+      if (!fields.has(key)) throw new ShopifyUserError(`Định nghĩa mc_review trên store thiếu trường ${key}. Cập nhật bộ review của theme rồi thử lại.`);
+    }
+    const metafield = d.metafieldDefinitions.nodes.find((node) => node.key === 'list');
+    if (metafield?.type.name !== 'list.metaobject_reference') {
+      throw new ShopifyUserError('Store chưa có metafield mc_reviews.list kiểu list.metaobject_reference. Chạy bộ cài review của theme rồi thử lại.');
+    }
+    return { fields };
+  }
+
+  async upsertReview(domain: string, token: string, handle: string, fields: { key: string; value: string }[]): Promise<string> {
+    const d = await this.q<{
+      metaobjectUpsert: { metaobject: { id: string } | null; userErrors: { message: string; code: string; field: string[] }[] };
+    }>(
+      domain,
+      token,
+      'mutation($handle: MetaobjectHandleInput!, $metaobject: MetaobjectUpsertInput!) { metaobjectUpsert(handle: $handle, metaobject: $metaobject) { metaobject { id } userErrors { field message code } } }',
+      { handle: { type: 'mc_review', handle }, metaobject: { fields, capabilities: { publishable: { status: 'ACTIVE' } } } },
+    );
+    this.userErrors(d.metaobjectUpsert.userErrors);
+    const id = d.metaobjectUpsert.metaobject?.id;
+    if (!id) throw new ShopifyRequestError('Shopify không trả mã review sau khi lưu');
+    return id;
+  }
+
+  async productReviewReferences(domain: string, token: string, productId: string): Promise<ProductReviewReference[]> {
+    const d = await this.q<{
+      product: { metafield: { references: { nodes: ({ id: string; handle?: string } | null)[] } } | null } | null;
+    }>(
+      domain,
+      token,
+      'query($id: ID!) { product(id: $id) { metafield(namespace: "mc_reviews", key: "list") { references(first: 250) { nodes { ... on Metaobject { id handle } } } } } }',
+      { id: productId },
+    );
+    return (d.product?.metafield?.references.nodes ?? []).filter((node): node is { id: string; handle: string } => !!node?.id && typeof node.handle === 'string');
   }
 
   async joinCollections(domain: string, token: string, productId: string, collectionIds: string[]): Promise<void> {

@@ -10,6 +10,7 @@ import { UploadsService } from '../uploads/uploads.service.js';
 import { applyListing, buildProductSetInput, renderListingContent, type FileRef } from './listing-engine.js';
 import { listingInputSchema } from './listing-input.js';
 import { type Step, type StepKey } from './listing-steps.js';
+import { ReviewPublisher } from './review-publisher.js';
 import { LISTING_NS, PERSONALIZATION_KEY, ShopifyCatalog, ShopifyUserError } from './shopify-catalog.js';
 
 const TICK_MS = 1000;
@@ -38,6 +39,7 @@ export class PublishRunner implements OnApplicationBootstrap, OnModuleDestroy {
     private readonly catalog: ShopifyCatalog,
     private readonly uploads: UploadsService,
     private readonly audit: AuditService,
+    private readonly reviews: ReviewPublisher,
   ) {}
 
   async onApplicationBootstrap() {
@@ -271,7 +273,15 @@ export class PublishRunner implements OnApplicationBootstrap, OnModuleDestroy {
       return { result: null, note: p.enabled && p.fields.length ? `${p.fields.length} trường` : 'Template không có form, ghi trạng thái tắt' };
     });
 
-    // 6. Collection (chỉ thêm vào, không gỡ khỏi collection người bán tự thêm).
+    // 6. Review nguồn List Ideas. Upsert theo handle để thử lại không tạo trùng.
+    await step('reviews', async () => {
+      const count = await this.reviews.publish(listing, prep.domain, prep.token, productId);
+      return count
+        ? { result: null, note: `${count} đánh giá ngẫu nhiên` }
+        : { result: null, state: 'skipped' as const, note: 'Đã tắt hoặc chưa tìm được nguồn review phù hợp' };
+    });
+
+    // 7. Collection (chỉ thêm vào, không gỡ khỏi collection người bán tự thêm).
     await step('collections', async () => {
       const smart = prep.smartCollections.length ? `collection tự động ${prep.smartCollections.join(', ')}: Shopify tự xếp theo điều kiện` : null;
       if (!prep.collectionIds.length) {
@@ -281,7 +291,7 @@ export class PublishRunner implements OnApplicationBootstrap, OnModuleDestroy {
       return { result: null, note: [`${prep.collectionIds.length} collection`, smart].filter(Boolean).join('; ') };
     });
 
-    // 7. Online Store
+    // 8. Online Store
     await step('publish', async () => {
       if (!prep.publicationId) return { result: null, state: 'skipped' as const, note: 'Store không có kênh Online Store' };
       await this.catalog.publish(prep.domain, prep.token, productId, prep.publicationId);

@@ -29,6 +29,7 @@ export interface ReviewRow {
   tiktokUnmatched: { name: string; values: string[] }[];
   matchWarnings: string[];
   pricing: { source: PriceSource; priced: number; unpriced: number; merged: number };
+  reviewSource: { enabled?: boolean; sourceProductId?: string; sourceTitle?: string; productId?: string; title?: string; available: number } | null;
   checks: Check[];
   duplicate: string[];
   errors: number;

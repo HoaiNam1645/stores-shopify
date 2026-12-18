@@ -103,7 +103,7 @@ export class ListingsService {
   }
 
   /** Tính toàn bộ: biến thể, nội dung, kiểm tra. Dùng chung cho xem trước và khi đăng thật. */
-  private async evaluate(src: Source, input: Pick<ListingInput, 'title' | 'excluded' | 'variants' | 'images' | 'descriptionHtml' | 'source'>, stores: Store[]) {
+  private async evaluate(src: Source, input: Pick<ListingInput, 'title' | 'excluded' | 'variants' | 'images' | 'descriptionHtml' | 'source' | 'reviews'>, stores: Store[]) {
     const applied = applyListing(src.config, input, { templateCode: src.template.code, productCode: src.productCode });
     const title = input.title.trim();
     const content = renderListingContent(applied.config, applied.analysis, {
@@ -116,7 +116,7 @@ export class ListingsService {
     const hits = title ? await this.keywords.check(keywordFields(title, content, applied.config, applied.active)) : [];
     const kind = src.listing ? (await this.prisma.template.findUnique({ where: { id: src.template.id }, select: { kind: true } }))?.kind ?? '' : src.template.kind;
     const storeChecks: StoreForCheck[] = stores.map((s) => ({ id: s.id, name: s.name, status: s.status, currency: s.currency, missingScopes: s.missingScopes }));
-    const checks = localChecks({ title, templateKind: kind, otherKinds: await this.otherKinds(), applied, images: input.images, keywordHits: hits, stores: storeChecks });
+    const checks = localChecks({ title, templateKind: kind, otherKinds: await this.otherKinds(), applied, images: input.images, keywordHits: hits, stores: storeChecks, extraPublishScopes: input.reviews?.enabled || input.source?.platform === 'LIST_IDEAS' ? ['write_metaobjects'] : [] });
     checks.push(...(await this.duplicateChecks(input.source, stores, src.listing?.id ?? null)));
     return { applied, content, hits, checks };
   }
@@ -451,7 +451,10 @@ export class ListingsService {
 }
 
 export function sourceOf(l: Pick<Listing, 'sourcePlatform' | 'sourceStoreId' | 'sourceProductId'>): ListingInput['source'] {
-  return l.sourcePlatform === 'TIKTOK' && l.sourceStoreId && l.sourceProductId ? { platform: 'TIKTOK', storeId: l.sourceStoreId, productId: l.sourceProductId } : null;
+  if (!l.sourceProductId || l.sourceStoreId === null) return null;
+  if (l.sourcePlatform === 'TIKTOK' && l.sourceStoreId > 0) return { platform: 'TIKTOK', storeId: l.sourceStoreId, productId: l.sourceProductId };
+  if (l.sourcePlatform === 'LIST_IDEAS' && l.sourceStoreId === 0) return { platform: 'LIST_IDEAS', storeId: 0, productId: l.sourceProductId };
+  return null;
 }
 
 export function resetSteps(steps: unknown): Prisma.InputJsonValue {

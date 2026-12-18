@@ -1,5 +1,5 @@
 /** Các bước đăng lên một store, theo thứ tự chạy. */
-export const STEP_KEYS = ['prepare', 'images', 'product', 'media', 'personalize', 'collections', 'publish'] as const;
+export const STEP_KEYS = ['prepare', 'images', 'product', 'media', 'personalize', 'reviews', 'collections', 'publish'] as const;
 export type StepKey = (typeof STEP_KEYS)[number];
 export type StepState = 'pending' | 'running' | 'done' | 'failed' | 'skipped';
 
@@ -18,6 +18,7 @@ export function initialSteps(ctx: { variantCount: number; imageCount: number; up
     product: `${ctx.update ? 'Cập nhật' : 'Tạo'} sản phẩm và ${ctx.variantCount} biến thể`,
     media: 'Shopify xử lý ảnh',
     personalize: 'Ghi cấu hình form cá nhân hoá',
+    reviews: 'Gắn đánh giá khách hàng',
     collections: 'Gắn collection',
     publish: 'Đưa lên Online Store',
   };

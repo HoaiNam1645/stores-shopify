@@ -203,6 +203,7 @@ export interface LocalCheckInput {
   images: ListingImageInput[];
   keywordHits: KeywordHit[];
   stores: StoreForCheck[];
+  extraPublishScopes?: string[];
 }
 
 const sample = (items: string[], n = 3) => items.slice(0, n).join(', ') + (items.length > n ? ` và ${items.length - n} biến thể khác` : '');
@@ -286,7 +287,7 @@ export function localChecks(c: LocalCheckInput): Check[] {
   if (c.stores.length === 0) push('stores', 'error', 'Chọn ít nhất một store', 'stores');
   for (const s of c.stores) {
     if (s.status !== 'CONNECTED') push(`store-${s.id}`, 'error', `${s.name}: mất kết nối, liên hệ Admin`, 'stores');
-    const missing = PUBLISH_SCOPES.filter((x) => s.missingScopes.includes(x));
+    const missing = [...PUBLISH_SCOPES, ...(c.extraPublishScopes ?? [])].filter((x) => s.missingScopes.includes(x));
     if (missing.length) push(`store-scope-${s.id}`, 'error', `${s.name}: thiếu quyền ${missing.join(', ')}`, 'stores');
   }
   const currencies = [...new Set(c.stores.map((s) => s.currency).filter(Boolean))];

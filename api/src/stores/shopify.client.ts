@@ -6,6 +6,7 @@ export const REQUIRED_SCOPES = [
   'write_products',
   'write_publications',
   'write_files',
+  'write_metaobjects',
   'read_themes',
   'read_orders',
   'read_reports',

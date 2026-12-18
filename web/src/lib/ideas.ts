@@ -80,12 +80,13 @@ export interface IdeaListing {
 
 /** POST /ideas/products/:s/:p/prepare */
 export interface IdeaPrepare {
-  source: { platform: "TIKTOK"; storeId: number; productId: string };
+  source: { platform: "TIKTOK" | "LIST_IDEAS"; storeId: number; productId: string };
   idea: { storeName: string; title: string; image: string | null; currency: string; priceMin: number | null; priceMax: number | null; sold30d: number; skuCount: number; category: string | null };
   title: string;
   descriptionHtml: string;
   images: { upload: UploadInfo; tiktokValue: string | null }[];
   published: IdeaListing[];
+  reviewSource: { productId: string; title: string; available: number; query: string } | null;
   warnings: string[];
 }
 

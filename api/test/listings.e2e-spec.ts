@@ -142,7 +142,7 @@ describe('Xem trước', () => {
 });
 
 describe('Đăng sản phẩm', () => {
-  it('User đăng lên store được gán: chạy đủ 7 bước, đúng biến thể, SKU có mã sản phẩm, đưa lên Online Store', async () => {
+  it('User đăng lên store được gán: chạy đủ 8 bước, đúng biến thể, SKU có mã sản phẩm, đưa lên Online Store', async () => {
     const w = await world();
     const img1 = await upload(w.user, 1);
     const img2 = await upload(w.user, 2);
@@ -164,6 +164,7 @@ describe('Đăng sản phẩm', () => {
       'product:done',
       'media:done',
       'personalize:done',
+      'reviews:skipped',
       'collections:skipped',
       'publish:done',
     ]);

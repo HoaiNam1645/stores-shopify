@@ -33,6 +33,17 @@ async function world() {
   await ctx.prisma.listIdeaProduct.create({
     data: { listingId: '123456', shopId: 's1', title: 'Funny Calendar 2027 A4 | Gift', description: 'Line one\n\nA <b> & c', price: 20, currency: 'EUR', image: `${IMG}m1.jpg`, images: [`${IMG}m1.jpg`, `${IMG}m2.jpg`, 'http://bad.example/x.jpg'], hasVariations: true },
   });
+  await ctx.prisma.listIdeaReview.createMany({
+    data: Array.from({ length: 15 }, (_, position) => ({
+      listingId: '123456',
+      position,
+      rating: 4 + (position % 2),
+      text: `Review thật ${position}`,
+      language: 'en',
+      postedAt: new Date(Date.UTC(2026, 10, 1 + position)),
+    })),
+  });
+  await ctx.prisma.listIdeaProduct.update({ where: { listingId: '123456' }, data: { reviewsSavedAt: new Date() } });
   await ctx.prisma.listIdeaShop.create({ data: { shopId: 'shop.example', source: 'shopify', name: 'shop.example' } });
   await ctx.prisma.listIdeaProduct.create({
     data: {
@@ -98,8 +109,19 @@ describe('Đăng sản phẩm List Ideas', () => {
       source: prep.source,
     };
     await w.user.post('/api/listings').send(input).expect(201);
+    expect(await ctx.app.get(PublishRunner).drain()).toBe(1);
     const l = await ctx.prisma.listing.findFirstOrThrow();
     expect(l).toMatchObject({ sourcePlatform: 'LIST_IDEAS', sourceStoreId: 0, sourceProductId: '123456' });
+    const product = ctx.catalog.product('store-a.myshopify.com', l.id)!;
+    expect(product.reviews).toHaveLength(10);
+    expect(JSON.parse(product.metafields['mc_reviews.list']!)).toHaveLength(10);
+    expect(product.reviews.every((review) => review.fields.some((field) => field.key === 'verified_buyer' && field.value === 'false'))).toBe(true);
+
+    // Chạy lại cùng lượt đăng upsert đúng 10 review, không tạo trùng.
+    const target = await ctx.prisma.listingTarget.findFirstOrThrow({ where: { listingId: l.id } });
+    await ctx.prisma.listingTarget.update({ where: { id: target.id }, data: { status: 'QUEUED' } });
+    expect(await ctx.app.get(PublishRunner).drain()).toBe(1);
+    expect(product.reviews).toHaveLength(10);
     await w.user.post('/api/listings').send({ ...input, source: { platform: 'LIST_IDEAS', storeId: 5, productId: '123456' } }).expect(400);
     await w.user.post('/api/listings').send({ ...input, source: { platform: 'LIST_IDEAS', storeId: 0, productId: '999' } }).expect(400);
     const again = (await w.user.post('/api/listings/preview').send(input).expect(200)).body;

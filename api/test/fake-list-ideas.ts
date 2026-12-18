@@ -16,6 +16,7 @@ export class FakeListIdeas {
     const now = Math.floor(Date.now() / 1000);
     this.shops.set(10, { shop_id: 10, shop_name: 'CalShop', title: 'Funny &amp; Hot Calendars', transaction_sold_count: 2063, review_count: 129, review_average: 4.9, listing_active_count: 3, currency_code: 'USD', created_timestamp: now - 400 * 86_400 });
     this.shops.set(20, { shop_id: 20, shop_name: 'MugHouse', transaction_sold_count: 50, review_count: 5, listing_active_count: 1 });
+    this.shops.set(30, { shop_id: 30, shop_name: 'ApparelHouse', transaction_sold_count: 300, review_count: 80, listing_active_count: 1 });
     const mk = (id: number, shop: number, title: string, cents: number, fav: number, ageDays: number): RawListing => ({
       listing_id: id,
       shop_id: shop,
@@ -33,7 +34,9 @@ export class FakeListIdeas {
     this.items.set(1000002, mk(1000002, 10, 'Funny Cat Calendar 2027', 1999, 300, 300));
     this.items.set(1000003, mk(1000003, 10, 'Dog Mom&#39;s Calendar', 2299, 5, 1));
     this.items.set(2000001, mk(2000001, 20, 'Funny Coffee Mug', 1500, 80, 40));
+    this.items.set(3000001, mk(3000001, 30, 'Mama Hoodie Personalized Gift', 3999, 120, 20));
     this.reviewsOf.set(1000001, [{ created_timestamp: now - 2 * 86_400 }, { created_timestamp: now - 45 * 86_400 }]);
+    this.reviewsOf.set(3000001, Array.from({ length: 12 }, (_, i) => ({ created_timestamp: now - i * 86_400, rating: 4 + (i % 2), review: `Soft hoodie review ${i}`, language: 'en' })));
   }
 
   private full(l: RawListing): RawListing {

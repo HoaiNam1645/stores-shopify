@@ -5,6 +5,7 @@ import { StoreAccessService } from '../access/store-access.service.js';
 import type { AuthUser } from '../auth/auth.types.js';
 import { parseOrThrow } from '../common/zod.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ReviewMatcher, type MatchedReviewSource } from '../list-ideas/review-matcher.js';
 import { TemplatesService } from '../templates/templates.service.js';
 import { uploadView, UploadsService, type UploadView } from '../uploads/uploads.service.js';
 import { MAX_IMAGES } from '../listings/listing-input.js';
@@ -76,7 +77,14 @@ export class IdeasPublishService {
     private readonly uploads: UploadsService,
     private readonly fetcher: IdeaImageFetcher,
     private readonly access: StoreAccessService,
+    private readonly reviewMatcher: ReviewMatcher,
   ) {}
+
+  async reviewSource(storeId: number, productId: string, title?: string): Promise<MatchedReviewSource | null> {
+    const p = title ? null : await this.ideas.detail(storeId, productId);
+    const productTitle = title ?? p!.title;
+    return storeId === 0 ? this.reviewMatcher.direct(productId, productTitle) : this.reviewMatcher.find(productTitle);
+  }
 
   /**
    * Lượt đăng trên store người xem được thấy (Admin: mọi store; User: store được gán).
@@ -192,6 +200,7 @@ export class IdeasPublishService {
       descriptionHtml: p.descriptionHtml,
       images,
       published: await this.listingsOf(storeId, productId, actor),
+      reviewSource: await this.reviewSource(storeId, productId, p.title),
       warnings,
     };
   }

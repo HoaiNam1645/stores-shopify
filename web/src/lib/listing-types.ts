@@ -29,10 +29,11 @@ export interface ListingInput {
   /** Mô tả riêng (ví dụ từ TikTok); null = mô tả template. */
   descriptionHtml: string | null;
   source: ListingSource | null;
+  reviews: { enabled: boolean; sourceProductId: string; sourceTitle: string; available: number } | null;
 }
 
 export interface ListingSource {
-  platform: "TIKTOK";
+  platform: "TIKTOK" | "LIST_IDEAS";
   storeId: number;
   productId: string;
 }

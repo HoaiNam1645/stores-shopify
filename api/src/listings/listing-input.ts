@@ -60,6 +60,16 @@ export const listingInputSchema = z.object({
     .refine((s) => (s.platform === 'LIST_IDEAS') === (s.storeId === 0), 'Nguồn sản phẩm không hợp lệ')
     .nullable()
     .default(null),
+  /** Review tự động lấy từ một sản phẩm List Ideas tương đồng. */
+  reviews: z
+    .object({
+      enabled: z.boolean().default(true),
+      sourceProductId: z.string().trim().min(1).max(64),
+      sourceTitle: z.string().trim().min(1).max(500),
+      available: z.number().int().min(1).max(1000),
+    })
+    .nullable()
+    .default(null),
 });
 
 export type ListingInput = z.output<typeof listingInputSchema>;

@@ -102,6 +102,7 @@ export class BatchesService {
   ) {
     const d = await this.ideas.detail(idea.storeId, idea.productId);
     const m = await this.ideasPublish.match(idea.storeId, idea.productId, { templateId: cfg.templateId, priceSource: cfg.priceSource, priceRule: cfg.priceRule }, actor);
+    const reviewSource = await this.ideasPublish.reviewSource(idea.storeId, idea.productId, d.title);
     const planned = planImages(d).slice(0, MAX_IMAGES);
     const list = images ?? planned.map((p, i) => ({ uploadId: placeholderId(i), tiktokValue: p.tiktokValue }));
     const input: ListingInput = listingInputSchema.parse({
@@ -114,6 +115,7 @@ export class BatchesService {
       images: list.map((i) => ({ uploadId: i.uploadId, alt: '', ...(i.tiktokValue && m.imageOptions[i.tiktokValue] ? m.imageOptions[i.tiktokValue] : {}) })),
       descriptionHtml: cfg.descriptionSource === 'TIKTOK' ? d.descriptionHtml || null : null,
       source: { platform: platformOf(idea.storeId), storeId: idea.storeId, productId: idea.productId },
+      reviews: reviewSource ? { enabled: true, sourceProductId: reviewSource.productId, sourceTitle: reviewSource.title, available: reviewSource.available } : null,
     });
     return { input, detail: d, match: m, imageCount: planned.length };
   }
@@ -152,6 +154,7 @@ export class BatchesService {
         tiktokUnmatched: [],
         matchWarnings: [],
         pricing: { source: b.priceSource, priced: 0, unpriced: 0, merged: 0 },
+        reviewSource: await this.ideasPublish.reviewSource(b.storeId, b.productId, detail.title),
         checks: [],
         duplicate: [],
         errors: 0,
@@ -176,6 +179,7 @@ export class BatchesService {
       tiktokUnmatched: match.tiktokUnmatched,
       matchWarnings: match.warnings,
       pricing: { source: match.pricing.source, priced: match.pricing.priced, unpriced: match.pricing.unpriced.length, merged: match.pricing.merged },
+      reviewSource: input.reviews,
       checks: issues,
       duplicate: issues.filter((c) => c.id.startsWith('dup-')).map((c) => c.message),
       errors: issues.filter((c) => c.level === 'error').length,

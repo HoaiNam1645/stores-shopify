@@ -264,6 +264,17 @@ export function BulkPublish() {
     },
     { key: "images", header: "Ảnh", width: 70, render: (r) => (r.data ? r.data.imageCount : <span className="muted">—</span>) },
     {
+      key: "reviews",
+      header: "Review",
+      width: 130,
+      render: (r) => {
+        const source = r.data?.reviewSource;
+        if (!r.data) return <span className="muted">—</span>;
+        if (!source) return <span className="chip chip-warning">Không tìm thấy</span>;
+        return <span className="chip chip-success" title={source.sourceTitle ?? source.title}>{Math.min(10, source.available)} review</span>;
+      },
+    },
+    {
       key: "price",
       header: "Giá",
       width: 130,
